@@ -3578,6 +3578,12 @@ const ybAyniKisi = b => {
   if (t1 && t2) return t1 === t2;
   return !!(b.yapiSahibi && b.yapiMuteahhidi && ybAdNorm(b.yapiSahibi) === ybAdNorm(b.yapiMuteahhidi));
 };
+// hesapta esas alınan tarih: sahip = müteahhit ise ilk ruhsat tarihi, değilse müteahhit sözleşme tarihi (yoksa ruhsat tarihi)
+const ybHesapTarihi = b => {
+  if (!b) return { t: '', ad: 'Sözleşme' };
+  if (b.licenseDate && (ybAyniKisi(b) || !b.contractDate)) return { t: b.licenseDate, ad: 'Ruhsat' };
+  return { t: b.contractDate || '', ad: 'Sözleşme' };
+};
 const ybHesapBloklari = bl => bl.map(b => {
   if (!b.contractDate) return b;
   if (ybAyniKisi(b) && b.licenseDate) return { ...b, contractDate: '', _sozlesmeTarihi: b.contractDate, _ruhsatEsas: true };
@@ -3910,14 +3916,14 @@ ${pp.metin ? pp.metin.slice(0, 20000) : ''}`, gorseller.length ? { images: gorse
     if (!K.blocks.some(b => !b.sinifCevrildi && (b.evrakIds || []).length)) return;
     yaz({ blocks: K.blocks.map(b => {
       if (b.sinifCevrildi || !(b.evrakIds || []).length) return b;
-      const r = b.ruhsatSinifi || b.buildingClass, bg = ybBugunkuSinif(r, b.contractDate || b.licenseDate, b.yapiYuksekligi, b.konutMu ?? null);
+      const r = b.ruhsatSinifi || b.buildingClass, bg = ybBugunkuSinif(r, ybHesapTarihi(b).t, b.yapiYuksekligi, b.konutMu ?? null);
       return { ...b, ruhsatSinifi: r, buildingClass: bg.sinif || b.buildingClass, sinifNotu: bg.not, sinifCevrildi: true };
     }) });
   }, [aktif.id]);
   const sinifYenidenBul = (b, patch) => {
     const n = { ...b, ...patch }, r = n.ruhsatSinifi;
     if (!r) return patch;
-    const bg = ybBugunkuSinif(r, n.contractDate || n.licenseDate, n.yapiYuksekligi, n.konutMu ?? null);
+    const bg = ybBugunkuSinif(r, ybHesapTarihi(n).t, n.yapiYuksekligi, n.konutMu ?? null);
     return { ...patch, buildingClass: bg.sinif, sinifNotu: bg.not };
   };
   const blokEkle = () => { const b = yeniBlok({ blockName: `Blok ${K.blocks.length + 1}` }); yaz({ blocks: [...K.blocks, b], acikBlok: b.id }); };
@@ -4011,7 +4017,7 @@ Yalnızca JSON dizisi döndür: [{"sira":sayı,"contractDate":"YYYY-MM-DD" veya 
         const lic = YB.normalizeIsoDate(h.licenseDate), sozlesme = YB.normalizeIsoDate(h.contractDate), bit = YB.normalizeIsoDate(h.completionDate);
         const alan = sayiTR(h.areaM2);
         const yuk = sayiTR(h.yapiYuksekligi), konutMu = h.konutMu === true ? true : h.konutMu === false ? false : null;
-        const bg = ybBugunkuSinif(sinif, sozlesme || lic, yuk, konutMu);
+        const bg = ybBugunkuSinif(sinif, ybHesapTarihi({ ...h, contractDate: sozlesme || '', licenseDate: lic || '' }).t, yuk, konutMu);
         const eksik = [];
         if (!(alan > 0)) eksik.push('areaM2');
         if (!sinif) eksik.push('buildingClass');
@@ -4102,7 +4108,7 @@ ${metin}`;
         if (!p && !(ekKayit && hedef.some(h => h.id === b.id))) return b;
         const n = { ...b, ...(p || {}) };
         if (p && (p.ruhsatSinifi || p.contractDate || p.licenseDate) && (n.ruhsatSinifi || n.buildingClass)) {
-          const bg = ybBugunkuSinif(n.ruhsatSinifi || n.buildingClass, n.contractDate || n.licenseDate, n.yapiYuksekligi, n.konutMu ?? null);
+          const bg = ybBugunkuSinif(n.ruhsatSinifi || n.buildingClass, ybHesapTarihi(n).t, n.yapiYuksekligi, n.konutMu ?? null);
           n.buildingClass = bg.sinif || n.buildingClass; n.sinifNotu = bg.not; n.sinifCevrildi = true;
         }
         const once = (b.eksik || []).length;
@@ -4259,7 +4265,7 @@ ${metin}`;
                           <span className="mt-1 flex flex-wrap items-center gap-1.5">
                             <span className="num rounded-md bg-brand px-2.5 py-1 text-sm font-extrabold text-white">Sınıf {b.buildingClass}</span>
                             <span className="num rounded-md bg-ink px-2.5 py-1 text-sm font-extrabold text-white">{fmt(b.areaM2)} m²</span>
-                            <span className={`num rounded-md px-2.5 py-1 text-sm font-extrabold ${b.contractDate ? 'bg-amber-400 text-ink-900' : 'bg-red-100 text-red-700'}`}>Sözleşme: {b.contractDate ? ybTarih(b.contractDate) : 'girilmedi'}</span>
+                            {(() => { const ht = ybHesapTarihi(b); return <span title={ht.ad === 'Ruhsat' && ybAyniKisi(b) ? 'Yapı sahibi ile müteahhit aynı: hesapta ilk ruhsat tarihi esas alınır' : 'Hesapta esas alınan tarih'} className={`num rounded-md px-2.5 py-1 text-sm font-extrabold ${ht.t ? 'bg-amber-400 text-ink-900' : 'bg-red-100 text-red-700'}`}>{ht.ad}: {ht.t ? ybTarih(ht.t) : 'girilmedi'}</span>; })()}
                           </span>
                           {(b.yapiSahibi || b.yapiMuteahhidi) && <span className="mt-1 block text-xs text-ink-700">Yapı sahibi: <b>{ybKimlik(b.yapiSahibi, b.yapiSahibiTc)}</b> · Yapı müteahhidi: <b>{ybKimlik(b.yapiMuteahhidi, b.yapiMuteahhidiTc)}</b></span>}
                           {ybSahipFarkli(b) && <span className="mt-0.5 block text-xs font-bold text-uyari-700">⚠ Yapı sahibi ile yapı müteahhidi farklı</span>}
@@ -4294,7 +4300,7 @@ ${metin}`;
                         <YbAlan etiket="Yapı yüksekliği (m · ruhsattan)"><input type="number" min="0" step="any" value={b.yapiYuksekligi || ''} onChange={e => blokYaz(b.id, sinifYenidenBul(b, { yapiYuksekligi: Math.max(0, Number(e.target.value) || 0), ...(Number(e.target.value) > 0 && b.konutMu == null ? { konutMu: true } : {}) }))} className={ybGirdi} /></YbAlan>
                         <YbAlan etiket="Yapı sınıfı (bugünkü tebliğe göre · ruhsattan bulunur)"><select value={b.buildingClass} onChange={e => blokYaz(b.id, { buildingClass: e.target.value })} className={ybGirdi + kz('buildingClass')}>{YB.BUILDING_UNIT_PRICES_2026.map(x => <option key={x.code} value={x.code}>{x.shortCode} · {x.groupTitle.replace(' Grubu Yapılar', '')}</option>)}</select></YbAlan>
                         {(() => {
-                          const t = b.contractDate || b.licenseDate;
+                          const t = ybHesapTarihi(b).t;
                           const oto = t ? YB.getHistoricalUnitPriceForLicenseDate(t, b.buildingClass) : null;
                           const donem = oto && YB.HISTORICAL_BUILDING_UNIT_PRICES.find(p => p.id === oto.periodId);
                           const siniflar = donem ? Object.keys(donem.prices).filter(k => donem.prices[k] > 0) : [];
