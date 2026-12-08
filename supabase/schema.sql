@@ -63,6 +63,11 @@ create policy "kendi kullanimi" on public.kullanim for select to authenticated u
 drop policy if exists "kendi kullanimini yazar" on public.kullanim;
 create policy "kendi kullanimini yazar" on public.kullanim for insert to authenticated with check (user_id = auth.uid() and public.onayli_mi());
 
+-- Yeni Supabase projelerinde tablo izinleri otomatik verilmiyor: giriş yapan kullanıcılara açıkça verilir (satır kuralları yine geçerli)
+grant select, insert, update, delete on public.kayitlar to authenticated;
+grant select, insert on public.kullanim to authenticated;
+grant usage, select on sequence public.kullanim_id_seq to authenticated;
+
 -- 4) Yüklenen belgeler: gizli 'belgeler' kovası, herkes yalnız kendi klasörünü görür
 insert into storage.buckets (id, name, public) values ('belgeler', 'belgeler', false)
   on conflict (id) do nothing;
