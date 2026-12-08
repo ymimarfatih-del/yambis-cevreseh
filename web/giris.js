@@ -171,13 +171,21 @@
     try { localStorage.setItem('ybs-hesap-bagli', 'true'); } catch { /* yok */ }
   }
 
+  // çıkışta bu tarayıcıdaki kopyalar silinir (kayıtlar hesapta durur); aynı bilgisayarda giren başka kişi görmez
+  async function yerelTemizle() {
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) { const a = localStorage.key(i); if (a && a.startsWith('ybs-dosyalar-')) localStorage.removeItem(a); }
+      await new Promise((r) => { const q = indexedDB.deleteDatabase('ybs-belgeler'); q.onsuccess = q.onerror = q.onblocked = () => r(); });
+    } catch { /* temizlenemezse de çıkış yapılır */ }
+  }
+
   function cikisDugmesi(eposta) {
     const kutu = document.createElement('div');
     kutu.className = 'no-print fixed right-3 top-3 z-[95] flex gap-2';
     const d = document.createElement('button');
     d.type = 'button'; d.className = 'rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-ink-700 shadow-sm hover:bg-white';
     d.textContent = 'Çıkış'; d.title = eposta + ' hesabından çık';
-    d.onclick = async () => { await sb.auth.signOut(); location.reload(); };
+    d.onclick = async () => { await yerelTemizle(); await sb.auth.signOut(); location.reload(); };
     kutu.appendChild(d);
     document.body.appendChild(kutu);
     const h = document.createElement('button');

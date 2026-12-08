@@ -5398,19 +5398,21 @@ function Kok() {
         if (id) { let ad = ''; try { const me = await u.me(); ad = me && me.name; } catch { /* ad yoksa da olur */ } kk = { id: 'c-' + id, uid: id, ad: ad || 'Claude hesabı', bulut: true }; }
       } catch (e) { kk = null; neden = e && e.code === 'declined' ? 'Hesap izni verilmedi.' : ((e && e.message) || ''); }
       if (bagli && !kk) { lsYaz('ybs-hesap-bagli', false); if (!iptal) setBagHata('Hesaba bağlanılamadı. ' + (neden || 'Sayfayı claude.ai bağlantısından, Claude oturumunuz açıkken açın ve çıkan izni onaylayın.') + ' Dosyalar şimdilik bu tarayıcıda tutuluyor.'); }
-      const hedefId = kk ? kk.id : 'yerel', bayrak = 'ybs-tasima-3-' + hedefId;
-      if (!lsOku(bayrak, false)) {
+      // yalnız hesapsız ('yerel') kayıtlar hesaba taşınır; başka bir hesabın bu tarayıcıda kalan kayıtları ASLA taşınmaz
+      const hedefId = kk ? kk.id : 'yerel', bayrak = 'ybs-tasima-4-' + hedefId;
+      if (hedefId !== 'yerel' && !lsOku(bayrak, false)) {
         try {
           const hedef = oku(hedefId), ids = new Set(hedef.map(p => p.id));
           for (let i = 0; i < localStorage.length; i++) {
             const a = localStorage.key(i);
-            if (!a || !a.startsWith('ybs-dosyalar-') || a === projeAnahtar(hedefId)) continue;
+            if (a !== projeAnahtar('yerel')) continue;
             const l = lsOku(a, []);
             (Array.isArray(l) ? l : []).forEach(p => { if (p && p.id && !ids.has(p.id)) { hedef.push(p); ids.add(p.id); } });
           }
           hedef.sort((x, y) => (y.olusturma || 0) - (x.olusturma || 0));
           lsYaz(projeAnahtar(hedefId), hedef);
-          const belgeler = (await belgeYerelListe()).filter(b => b.kullaniciId !== hedefId);
+          lsYaz(projeAnahtar('yerel'), []); // taşınan hesapsız kayıtlar bir sonraki hesaba tekrar gitmesin
+          const belgeler = (await belgeYerelListe()).filter(b => b.kullaniciId === 'yerel');
           if (belgeler.length) await belgeYerelEkle(belgeler.map(b => ({ ...b, kullaniciId: hedefId })));
           lsYaz(bayrak, true);
         } catch { /* taşınamazsa sonraki açılışta yeniden denenir */ }
