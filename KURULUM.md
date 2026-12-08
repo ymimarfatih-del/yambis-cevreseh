@@ -17,7 +17,7 @@ Site adresi kurulumdan sonra şu olur: `https://ymimarfatih-del.github.io/yambis
 
 1. [platform.claude.com](https://platform.claude.com) adresinde **API Keys → Create Key** deyin ve anahtarı kopyalayın.
 2. Supabase'de **Edge Functions → Secrets** bölümünü açın ve şu değeri ekleyin:
-   - `ANTHROPIC_API_KEY` = kopyaladığınız anahtar
+   - **Name** kutusuna `ANTHROPIC_API_KEY`, **Value** kutusuna kopyaladığınız anahtarı yazın ve **Save** deyin.
 3. Model seçmek isterseniz şu değeri de ekleyin:
    - `CLAUDE_MODEL` = `claude-sonnet-5-5` ya da `claude-haiku-5-5`
    - Eklemezseniz en güçlü model olan `claude-opus-5-5` kullanılır.
@@ -29,7 +29,7 @@ Depoda **Settings** sayfasını açın.
 1. **Pages** bölümünde **Source** olarak **GitHub Actions** seçin.
 2. **Secrets and variables → Actions** bölümünde **Variables** sekmesine şu üç değeri ekleyin. Değerler Supabase'de **Project Settings → API** sayfasında yazar.
    - `SUPABASE_URL`: Project URL, örneğin `https://abcd.supabase.co`
-   - `SUPABASE_ANON_KEY`: `anon public` anahtarı. Bu anahtarın herkese açık olması sorun değil, veriler satır kurallarıyla korunuyor.
+   - `SUPABASE_ANON_KEY`: **Publishable key** (`sb_publishable_` ile başlar). Eski projelerde adı `anon public` olabilir. Bu anahtarın herkese açık olması sorun değil, veriler satır kurallarıyla korunuyor. **Secret key'i kesinlikle buraya yazmayın.**
    - `SUPABASE_PROJECT_REF`: adresteki `abcd` kısmı
 3. Aynı sayfada **Secrets** sekmesine şu değeri ekleyin:
    - `SUPABASE_ACCESS_TOKEN`: Supabase'de **Account → Access Tokens → Generate new token** ile alınır.

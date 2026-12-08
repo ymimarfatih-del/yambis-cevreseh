@@ -10,7 +10,16 @@ const GORSEL_EN_COK = 8;
 const IZINLI_KOKENLER = (Deno.env.get("IZINLI_KOKENLER") || "*").split(",").map((s) => s.trim()).filter(Boolean);
 
 const anthropic = new Anthropic(); // ANTHROPIC_API_KEY ortam değişkeninden okunur
-const yonetim = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+// sunucu anahtarı: eski projelerde SUPABASE_SERVICE_ROLE_KEY, yeni anahtar sisteminde SUPABASE_SECRET_KEYS (JSON sözlük)
+function sunucuAnahtari(): string {
+  const eski = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (eski) return eski;
+  try {
+    const s = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}") as Record<string, string>;
+    return s.default || Object.values(s)[0] || "";
+  } catch { return ""; }
+}
+const yonetim = createClient(Deno.env.get("SUPABASE_URL")!, sunucuAnahtari());
 
 function cors(koken: string | null): Record<string, string> {
   const izin = IZINLI_KOKENLER.includes("*") ? "*" : (koken && IZINLI_KOKENLER.includes(koken) ? koken : IZINLI_KOKENLER[0] || "");
