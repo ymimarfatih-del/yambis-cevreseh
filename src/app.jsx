@@ -1815,11 +1815,12 @@ function calculateBlockMethod1(params) {
     // Kullanıcı kararı (08.12.2026): resmî işte 1,00; 0,85 yalnız özel (kat/arsa karşılığı) işlerde (Yönerge 46/6) uygulanır
     const sectorCoefficient = params.workType === 'resmi' ? 1.0 : 0.85;
     const shareRatio = Math.min(100, Math.max(0, params.sharePercent ?? 100)) / 100;
-    const multiplier = 1;
+    // Kullanıcı kararı (09.12.2026): her iki yöntemde yapılan işin 2 katı alınır
+    const multiplier = 2;
     const grossAmountTl = safeArea * unitPrice2026;
     const rawPreMultiplier = grossAmountTl * reductionFactor * sectorCoefficient * shareRatio;
     const preMultiplierAmountTl = Math.round(rawPreMultiplier * 100) / 100;
-    const calculatedAmountTl = preMultiplierAmountTl;
+    const calculatedAmountTl = Math.round(preMultiplierAmountTl * multiplier * 100) / 100;
     return {
         areaM2: safeArea,
         buildingClass: params.buildingClass,
@@ -1929,7 +1930,7 @@ function calculateBlockMethod2(params) {
     const unitPrice2026 = getUnitPriceForClass(params.buildingClass, params.unitPrices);
     const shareRatio = Math.min(100, Math.max(0, params.sharePercent ?? 100)) / 100;
     const sectorCoefficient = params.workType === 'resmi' ? 1.0 : 0.85; // resmî iş 1,00 · özel iş 0,85 (kullanıcı kararı 08.12.2026)
-    const multiplier = 1;
+    const multiplier = 2; // yapılan işin 2 katı alınır (kullanıcı kararı 09.12.2026)
     const isFifthParagraphCapApplied = Boolean(params.applyFifthParagraphCap);
     const latest = getLatestAvailableYiUfe(table);
     let currentMonth = latest.period;
@@ -2062,10 +2063,10 @@ function calculateBlockMethod2(params) {
             ? capAnalysis.appliedCoefficient
             : rawEscalationRatio;
     const rawUnclampedPre = safeArea * historicalLookup.unitPrice * rawEscalationRatio * sectorCoefficient * shareRatio;
-    const rawCalculatedAmountTl = Math.round(rawUnclampedPre * 100) / 100;
+    const rawCalculatedAmountTl = Math.round(rawUnclampedPre * multiplier * 100) / 100;
     const rawPreMultiplier = safeArea * historicalLookup.unitPrice * appliedEscalationRatio * sectorCoefficient * shareRatio;
     const preMultiplierAmountTl = Math.round(rawPreMultiplier * 100) / 100;
-    const calculatedAmountTl = preMultiplierAmountTl;
+    const calculatedAmountTl = Math.round(preMultiplierAmountTl * multiplier * 100) / 100;
     return {
         areaM2: safeArea,
         buildingClass: params.buildingClass,
@@ -2139,8 +2140,8 @@ function evaluateSingleBlock(block, options) {
     });
     const acceptedMethod = method1.calculatedAmountTl >= method2.calculatedAmountTl ? 'method1' : 'method2';
     const rawBaseSelectedTl = acceptedMethod === 'method1'
-        ? method1.preMultiplierAmountTl
-        : method2.preMultiplierAmountTl;
+        ? method1.calculatedAmountTl
+        : method2.calculatedAmountTl;
     const lowerTwoTimesTl = Math.min(method1.calculatedAmountTl, method2.calculatedAmountTl);
     const higherTwoTimesTl = Math.max(method1.calculatedAmountTl, method2.calculatedAmountTl);
     const differenceTl = Math.round((higherTwoTimesTl - lowerTwoTimesTl) * 100) / 100;
@@ -3351,6 +3352,7 @@ function formatMethod1CalculationFormula(method1) {
         const sharePct = Math.round(method1.shareRatio * 10000) / 100;
         parts.push(`%${formatNumberTR(sharePct, sharePct % 1 === 0 ? 0 : 2)}`);
     }
+    if ((method1.multiplier || 1) !== 1) parts.push(formatNumberTR(method1.multiplier, 0));
     return parts.join(' × ');
 }
 /**
@@ -3369,6 +3371,7 @@ function formatMethod1CalculationLabels(method1) {
     if (Math.abs(method1.shareRatio - 1) > 1e-9) {
         labels.push('Hisse Oranı');
     }
+    if ((method1.multiplier || 1) !== 1) labels.push('Yapılan İşin 2 Katı');
     return `(${labels.join(' × ')})`;
 }
 /**
@@ -3398,6 +3401,7 @@ function formatMethod2CalculationFormula(method2) {
         const sharePct = Math.round(method2.shareRatio * 10000) / 100;
         parts.push(`%${formatNumberTR(sharePct, sharePct % 1 === 0 ? 0 : 2)}`);
     }
+    if ((method2.multiplier || 1) !== 1) parts.push(formatNumberTR(method2.multiplier, 0));
     return parts.join(' × ');
 }
 /**
@@ -3422,6 +3426,7 @@ function formatMethod2CalculationLabels(method2) {
     if (Math.abs(method2.shareRatio - 1) > 1e-9) {
         labels.push('Hisse Oranı');
     }
+    if ((method2.multiplier || 1) !== 1) labels.push('Yapılan İşin 2 Katı');
     return `(${labels.join(' × ')})`;
 }
 
@@ -4454,7 +4459,7 @@ ${metin}`;
                 const kazan1 = r.acceptedMethod === 'method1';
                 const sinirli = !!(m2.isFifthParagraphCapApplied && ca && ca.clampStatus && ca.clampStatus !== 'within_bounds' && m2.escalationRatio != null);
                 const disinda = !!(r.block.documentType !== 'is_bitirme' && !sinirli && ca && ca.clampStatus === 'clamped_min_090' && ca.appliedCoefficient != null && m2.escalationRatio != null);
-                const sinirliTutar = disinda ? m2.licenseDateCostTl * ca.appliedCoefficient * (m2.sectorCoefficient ?? 1) * m2.shareRatio : null;
+                const sinirliTutar = disinda ? m2.licenseDateCostTl * ca.appliedCoefficient * (m2.sectorCoefficient ?? 1) * m2.shareRatio * (m2.multiplier || 1) : null;
                 const Satir = ({ e, d, alt }) => (
                   <div className="flex items-start justify-between gap-4 border-b border-line py-2.5 text-sm last:border-0"><span className="min-w-0 text-ink-700">{e}{alt && <span className="block text-[11px] text-ink-500">{alt}</span>}</span><span className="num shrink-0 text-right font-semibold">{d}</span></div>
                 );
@@ -4499,6 +4504,7 @@ ${metin}`;
                           <Satir e="Sabit katsayı" d={`× ${sayi(m1.reductionFactor)}`} />
                           <Satir e={`İş niteliği katsayısı (${skAd})`} d={`× ${sayi(m1.sectorCoefficient)}`} />
                           {hisse && <Satir e="Hisse oranı" d={`× ${sayi(m1.shareRatio * 100)}%`} />}
+                          {(m1.multiplier || 1) !== 1 && <Satir e="Yapılan işin 2 katı alınır" d={`× ${sayi(m1.multiplier)}`} />}
                           <Satir e={`${r.block.contractDate ? 'Sözleşme' : 'Ruhsat'} tarihinden 1 ay önceki birim fiyat${m2.licensePeriodLabel ? ` (${m2.licensePeriodLabel} · ${m2.licenseResolvedClass})` : ''}`}
                             alt={`Tarih: ${ybTarih(r.block.contractDate || r.block.licenseDate)} → 1 ay önce, o gün yürürlükte olan (Resmî Gazete'de yayımlanmış) tebliğ${ybSinifNotu(r.block, m2)} · bilgi amaçlı`}
                             d={m2.licenseDateUnitPrice == null ? '—' : `${sayi(m2.licenseDateUnitPrice)} TL / m²`} />
@@ -4513,6 +4519,7 @@ ${metin}`;
                             { e: 'Sabit katsayı uygulanır', h: `${tl(brut)} × ${sayi(m1.reductionFactor)} = ${tl(a2)}` },
                             { e: `İş niteliği katsayısı (${skAd.toLocaleLowerCase('tr')})`, h: `${tl(a2)} × ${sayi(m1.sectorCoefficient)} = ${tl(a3)}` },
                             hisse && { e: 'Hisse oranı', h: `${tl(a3)} × %${sayi(m1.shareRatio * 100)} = ${tl(a3 * m1.shareRatio)}` },
+                            (m1.multiplier || 1) !== 1 && { e: 'Yapılan işin 2 katı alınır', h: `${tl(m1.preMultiplierAmountTl)} × ${sayi(m1.multiplier)} = ${tl(m1.calculatedAmountTl)}` },
                             { e: 'Birim Fiyat yöntemi güncel bedeli', h: `= ${tl(m1.calculatedAmountTl)}` },
                           ]} />;
                         })()}
@@ -4530,6 +4537,7 @@ ${metin}`;
                             d={m2.licenseMonthYiUfe == null ? '—' : sinirli ? `${sayi(m2.currentYiUfe)} ÷ ${sayi(m2.licenseMonthYiUfe)} = ${sayi(m2.escalationRatio, 6)} → 5. fıkra ${sayi(m2.appliedEscalationRatio, 6)}` : `${sayi(m2.currentYiUfe)} ÷ ${sayi(m2.licenseMonthYiUfe)} = ${sayi(m2.appliedEscalationRatio, 6)}`} />
                           <Satir e={`İş niteliği katsayısı (${skAd})`} d={`× ${sayi(m2.sectorCoefficient ?? 1)}`} />
                           {hisse && <Satir e="Hisse oranı" d={`× ${sayi(m2.shareRatio * 100)}%`} />}
+                          {(m2.multiplier || 1) !== 1 && <Satir e="Yapılan işin 2 katı alınır" d={`× ${sayi(m2.multiplier)}`} />}
                         </div>
                         {m2.warning && <p className="mt-2 text-xs text-uyari-700">{m2.warning}</p>}
                         <p className="num mt-2 border-t border-line pt-2 text-[11px] text-ink-500">Kıyaslama: {kars.comparisonSummary}</p>
@@ -4546,6 +4554,7 @@ ${metin}`;
                             { e: 'Güncellenmiş maliyet', h: `${tl(b1)} × ${sayi(m2.appliedEscalationRatio, 6)} = ${tl(b2)}` },
                             { e: `İş niteliği katsayısı (${skAd.toLocaleLowerCase('tr')})`, h: `${tl(b2)} × ${sayi(sk)} = ${tl(b3)}` },
                             hisse && { e: 'Hisse oranı', h: `${tl(b3)} × %${sayi(m2.shareRatio * 100)} = ${tl(b3 * m2.shareRatio)}` },
+                            (m2.multiplier || 1) !== 1 && { e: 'Yapılan işin 2 katı alınır', h: `${tl(m2.preMultiplierAmountTl)} × ${sayi(m2.multiplier)} = ${tl(m2.calculatedAmountTl)}` },
                             { e: 'Yİ-ÜFE yöntemi güncel bedeli', h: `= ${tl(m2.calculatedAmountTl)}` },
                           ]} />;
                         })()}
