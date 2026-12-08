@@ -78,14 +78,29 @@
           });
         } catch (e) { throw hata('ag', 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.'); }
         let x = null; try { x = await r.json(); } catch { /* boş yanıt */ }
+        if (!r.ok) { try { window.dispatchEvent(new Event('yambis-hak')); } catch { /* yok */ } }
         if (!r.ok) throw hata((x && x.kod) || 'hata', (x && x.mesaj) || ('Belge okunamadı (sunucu hatası ' + r.status + ').'));
         const sonuc = { text: x.text || '', truncated: !!x.truncated };
+        try { window.dispatchEvent(new Event('yambis-hak')); } catch { /* yok */ }
         if (typeof opts.onText === 'function') { try { opts.onText({ text: sonuc.text, delta: sonuc.text }); } catch { /* yok say */ } }
         return sonuc;
       };
       sample.limits = async () => ({ images: true });
       sample.json = async (input, opts) => JSON.parse((await sample(input, opts)).text);
       return sample;
+    };
+
+    // bugün kalan belge okuma hakkı (uygulamadaki KalanHak kutusu kullanır)
+    window.yambisKalanHak = async () => {
+      const simdi = new Date(Date.now() + 3 * 3600 * 1000);
+      const bas = new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth(), simdi.getUTCDate()) - 3 * 3600 * 1000).toISOString();
+      const [{ data: sinir }, { data: satirlar }] = await Promise.all([
+        sb.rpc('benim_sinirim'),
+        sb.from('kullanim').select('oturum').eq('user_id', uid).gte('zaman', bas).limit(5000),
+      ]);
+      if (sinir == null) return null;
+      const kullanilan = new Set((satirlar || []).map(r => r.oturum)).size;
+      return { sinir: Number(sinir), kullanilan, kalan: Number(sinir) - kullanilan };
     };
 
     // db: claude.ai db arayüzünün (collection/doc) Supabase 'kayitlar' tablosu karşılığı. Kayıtlar yalnız sahibine görünür (RLS).

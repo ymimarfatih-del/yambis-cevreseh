@@ -4103,6 +4103,7 @@ ${metin}`;
 
       {K.adim === 'blok' && (
         <div className="space-y-5">
+          <KalanHak />
           <section className="rounded-2xl border-2 border-amber-400 bg-gradient-to-br from-uyari-50 to-white p-5 shadow-md sm:p-6">
             <div className="flex flex-col gap-4 md:flex-row md:items-center">
               <div className="min-w-0 flex-1">
@@ -5125,6 +5126,27 @@ function Karsilama() {
 }
 
 // Kullanıcı isteği (08.12.2026): kalıcı kayıt için tüm başvuru dosyaları ve belgeler tek bir yedek dosyasına (.json) indirilir, geri yüklenir
+// Kullanıcı isteği (08.12.2026): bugün kalan belge okuma hakkı, belge yükleme kutusunun üstünde görünür (yalnız bağımsız sitede)
+function KalanHak() {
+  const [h, setH] = useState(null);
+  useEffect(() => {
+    if (typeof window.yambisKalanHak !== 'function') return undefined;
+    let iptal = false;
+    const yenile = () => window.yambisKalanHak().then(x => { if (!iptal) setH(x); }).catch(() => {});
+    yenile();
+    window.addEventListener('yambis-hak', yenile);
+    return () => { iptal = true; window.removeEventListener('yambis-hak', yenile); };
+  }, []);
+  if (!h) return null;
+  const az = h.kalan <= 5;
+  return (
+    <div role="status" className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-2.5 text-sm ${h.kalan <= 0 ? 'border-red-300 bg-red-50 text-red-800' : az ? 'border-uyari-300 bg-uyari-50 text-uyari-900' : 'border-line bg-white text-ink-700'}`}>
+      <span className="font-bold">Bugün kalan belge okuma hakkı: <span className="num text-base">{Math.max(0, h.kalan)}</span> / <span className="num">{h.sinir}</span></span>
+      <span className="text-xs text-ink-500">{h.kalan <= 0 ? 'Hakkınız yarın sıfırlanır.' : 'Her yükleme ya da "yeniden oku" bir hak kullanır. Gece yarısı sıfırlanır.'}</span>
+    </div>
+  );
+}
+
 function YedekDugmeleri() {
   const { yedekAl, yedekYukle } = useProje();
   const [calisiyor, setCalisiyor] = useState(false);
