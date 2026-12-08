@@ -10,16 +10,20 @@ const GORSEL_EN_COK = 8;
 const IZINLI_KOKENLER = (Deno.env.get("IZINLI_KOKENLER") || "*").split(",").map((s) => s.trim()).filter(Boolean);
 
 const anthropic = new Anthropic(); // ANTHROPIC_API_KEY ortam değişkeninden okunur
-// sunucu anahtarı: eski projelerde SUPABASE_SERVICE_ROLE_KEY, yeni anahtar sisteminde SUPABASE_SECRET_KEYS (JSON sözlük)
-function sunucuAnahtari(): string {
-  const eski = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+// Veritabanına kullanıcının kendi oturumuyla erişilir (satır kuralları geçerli kalır); ayrı bir sunucu anahtarı gerekmez.
+function acikAnahtar(): string {
+  const eski = Deno.env.get("SUPABASE_ANON_KEY");
   if (eski) return eski;
   try {
-    const s = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}") as Record<string, string>;
+    const s = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") || "{}") as Record<string, string>;
     return s.default || Object.values(s)[0] || "";
   } catch { return ""; }
 }
-const yonetim = createClient(Deno.env.get("SUPABASE_URL")!, sunucuAnahtari());
+const kullaniciIstemcisi = (jeton: string) =>
+  createClient(Deno.env.get("SUPABASE_URL")!, acikAnahtar(), {
+    global: { headers: { Authorization: `Bearer ${jeton}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 
 function cors(koken: string | null): Record<string, string> {
   const izin = IZINLI_KOKENLER.includes("*") ? "*" : (koken && IZINLI_KOKENLER.includes(koken) ? koken : IZINLI_KOKENLER[0] || "");
@@ -47,13 +51,17 @@ Deno.serve(async (istek) => {
 
   // 1) oturum
   const jeton = (istek.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  const { data: kd, error: ke } = await yonetim.auth.getUser(jeton);
+  if (!jeton) return yanit(401, { kod: "onaysiz", mesaj: "Oturumunuz kapanmış. Sayfayı yenileyip yeniden giriş yapın." });
+  const db = kullaniciIstemcisi(jeton);
+  const { data: kd, error: ke } = await db.auth.getUser(jeton);
   if (ke || !kd?.user) return yanit(401, { kod: "onaysiz", mesaj: "Oturumunuz kapanmış. Sayfayı yenileyip yeniden giriş yapın." });
   const kisi = kd.user;
 
-  // 2) onaylı kişi
-  const { data: onay } = await yonetim.from("onayli_kisiler").select("gunluk_sinir").ilike("eposta", (kisi.email || "").replace(/[\\%_]/g, (c) => "\\" + c)).maybeSingle();
-  if (!onay) return yanit(403, { kod: "onaysiz", mesaj: "Hesabınız onaylı kişiler listesinde değil. Yöneticiye başvurun." });
+  // 2) onaylı kişi ve günlük sınır (veritabanındaki benim_sinirim() fonksiyonu; onaylı değilse null döner)
+  const { data: sinir, error: se } = await db.rpc("benim_sinirim");
+  if (se) { console.error("benim_sinirim", se.message); return yanit(500, { kod: "hata", mesaj: "Onay bilgisi okunamadı." }); }
+  if (sinir == null) return yanit(403, { kod: "onaysiz", mesaj: "Hesabınız onaylı kişiler listesinde değil. Yöneticiye başvurun." });
+  const onay = { gunluk_sinir: Number(sinir) };
 
   let govde: { oturum?: string; input?: unknown; gorseller?: { tip: string; veri: string }[] };
   try { govde = await istek.json(); } catch { return yanit(400, { kod: "hata", mesaj: "İstek okunamadı." }); }
@@ -61,7 +69,7 @@ Deno.serve(async (istek) => {
   if (!oturum) return yanit(400, { kod: "hata", mesaj: "İstek eksik." });
 
   // 3) günlük sınır: bugün başlatılan farklı belge okuma işlemi sayısı
-  const { data: bugun, error: be } = await yonetim.from("kullanim").select("oturum").eq("user_id", kisi.id).gte("zaman", bugunBaslangic()).limit(5000);
+  const { data: bugun, error: be } = await db.from("kullanim").select("oturum").eq("user_id", kisi.id).gte("zaman", bugunBaslangic()).limit(5000);
   if (be) return yanit(500, { kod: "hata", mesaj: "Kullanım bilgisi okunamadı." });
   const oturumlar = new Set((bugun || []).map((r) => r.oturum));
   const buOturumCagri = (bugun || []).filter((r) => r.oturum === oturum).length;
@@ -97,7 +105,7 @@ Deno.serve(async (istek) => {
       fallbacks: "default",
       messages: [...mesajlar, { role: "user", content: icerik }],
     });
-    await yonetim.from("kullanim").insert({
+    await db.from("kullanim").insert({
       user_id: kisi.id, oturum, model: cevap.model,
       girdi_token: cevap.usage?.input_tokens ?? null, cikti_token: cevap.usage?.output_tokens ?? null,
     });

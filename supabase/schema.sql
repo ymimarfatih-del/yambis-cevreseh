@@ -22,6 +22,15 @@ returns boolean language sql stable security definer set search_path = public as
 $$;
 grant execute on function public.onayli_mi() to authenticated;
 
+-- giriş yapan kişinin günlük sınırı; onaylı değilse null
+create or replace function public.benim_sinirim()
+returns int language sql stable security definer set search_path = public as $$
+  select gunluk_sinir from public.onayli_kisiler
+  where lower(eposta) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  limit 1;
+$$;
+grant execute on function public.benim_sinirim() to authenticated;
+
 -- 2) Başvuru dosyaları ve belge kayıtları (uygulamanın "db" kayıtları)
 create table if not exists public.kayitlar (
   user_id uuid not null references auth.users (id) on delete cascade,
@@ -51,6 +60,8 @@ create index if not exists kullanim_kisi_zaman on public.kullanim (user_id, zama
 alter table public.kullanim enable row level security;
 drop policy if exists "kendi kullanimi" on public.kullanim;
 create policy "kendi kullanimi" on public.kullanim for select to authenticated using (user_id = auth.uid());
+drop policy if exists "kendi kullanimini yazar" on public.kullanim;
+create policy "kendi kullanimini yazar" on public.kullanim for insert to authenticated with check (user_id = auth.uid() and public.onayli_mi());
 
 -- 4) Yüklenen belgeler: gizli 'belgeler' kovası, herkes yalnız kendi klasörünü görür
 insert into storage.buckets (id, name, public) values ('belgeler', 'belgeler', false)
