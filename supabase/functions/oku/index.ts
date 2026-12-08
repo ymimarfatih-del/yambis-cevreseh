@@ -9,7 +9,11 @@ const OTURUM_BASI_EN_COK_CAGRI = 40; // bir belge okuma işlemi içinde en çok 
 const GORSEL_EN_COK = 8;
 const IZINLI_KOKENLER = (Deno.env.get("IZINLI_KOKENLER") || "*").split(",").map((s) => s.trim()).filter(Boolean);
 
-const anthropic = new Anthropic(); // ANTHROPIC_API_KEY ortam değişkeninden okunur
+// API anahtarı gizli ayardan okunur; yapıştırırken eklenen boşluk ve satır sonları temizlenir
+const API_ANAHTARI = (Deno.env.get("ANTHROPIC_API_KEY") || "").replace(/\s+/g, "");
+const ANAHTAR_BICIMI = API_ANAHTARI.startsWith("sk-ant-api") ? "api anahtarı" : (API_ANAHTARI ? "beklenmeyen biçim" : "boş");
+console.log("ANTHROPIC_API_KEY:", ANAHTAR_BICIMI, "uzunluk", API_ANAHTARI.length);
+const anthropic = new Anthropic({ apiKey: API_ANAHTARI, authToken: null });
 // Veritabanına kullanıcının kendi oturumuyla erişilir (satır kuralları geçerli kalır); ayrı bir sunucu anahtarı gerekmez.
 function acikAnahtar(): string {
   const eski = Deno.env.get("SUPABASE_ANON_KEY");
