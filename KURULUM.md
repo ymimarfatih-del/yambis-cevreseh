@@ -22,20 +22,11 @@ Site adresi kurulumdan sonra şu olur: `https://ymimarfatih-del.github.io/yambis
    - `CLAUDE_MODEL` = `claude-sonnet-5-5` ya da `claude-haiku-5-5`
    - Eklemezseniz en güçlü model olan `claude-opus-5-5` kullanılır.
 
-## 3. GitHub ayarları
+## 3. GitHub ayarları ve sunucu fonksiyonu
 
-Depoda **Settings** sayfasını açın.
+Supabase adresi ve yayınlanabilir anahtar koda eklendi (`scripts/derle.mjs`), GitHub değişkeni gerekmez. GitHub Pages kaynağı **GitHub Actions** olarak ayarlı; `main` dalına her gönderimde site kendiliğinden yayınlanır.
 
-1. **Pages** bölümünde **Source** olarak **GitHub Actions** seçin.
-2. **Secrets and variables → Actions** bölümünde **Variables** sekmesine şu üç değeri ekleyin. Değerler Supabase'de **Project Settings → API** sayfasında yazar.
-   - `SUPABASE_URL`: Project URL, örneğin `https://abcd.supabase.co`
-   - `SUPABASE_ANON_KEY`: **Publishable key** (`sb_publishable_` ile başlar). Eski projelerde adı `anon public` olabilir. Bu anahtarın herkese açık olması sorun değil, veriler satır kurallarıyla korunuyor. **Secret key'i kesinlikle buraya yazmayın.**
-   - `SUPABASE_PROJECT_REF`: adresteki `abcd` kısmı
-3. Aynı sayfada **Secrets** sekmesine şu değeri ekleyin:
-   - `SUPABASE_ACCESS_TOKEN`: Supabase'de **Account → Access Tokens → Generate new token** ile alınır.
-4. **Actions** sekmesinde iki işi sırayla **Run workflow** ile bir kez çalıştırın:
-   - "Sunucu fonksiyonunu yükle"
-   - "Siteyi yayınla"
+Belge okuma fonksiyonu (`supabase/functions/oku/index.ts`) Supabase panelinden yüklendi: **Edge Functions → oku → Code**. Kodu değiştirdiğinizde aynı yere yapıştırıp **Deploy** deyin. Fonksiyon ayarlarında "JWT doğrulama" kapalı olmalı; oturum kontrolünü fonksiyonun kendisi yapar.
 
 ## 4. Kişileri onaylama
 
