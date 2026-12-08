@@ -3760,6 +3760,16 @@ function Yambis() {
   const donem = ybDonem(K.b);
   const maliyetGrup = aktif.veri.gerekenGrup || null;
   const [yukleniyor, setYukleniyor] = useState(false);
+  // belge okuma ilerlemesi: { y: yüzde, adim: metin }; süresi bilinmeyen adımlarda çubuk hedefe yavaşça yaklaşır
+  const [ilerleme, setIlerleme] = useState(null);
+  const surunme = useRef(null);
+  const ilerlet = (bas, son, sn, adim) => {
+    if (surunme.current) clearInterval(surunme.current);
+    const t0 = Date.now();
+    setIlerleme({ y: bas, adim });
+    if (son > bas) surunme.current = setInterval(() => setIlerleme({ y: bas + (son - bas) * (1 - Math.exp(-(Date.now() - t0) / 1000 / sn)), adim }), 400);
+  };
+  useEffect(() => () => { if (surunme.current) clearInterval(surunme.current); }, []);
   const [okuHata, setOkuHata] = useState('');
   const [detay, setDetay] = useState(null);
   const [evraklar, setEvraklar] = useState([]);
@@ -3913,7 +3923,7 @@ ${pp.metin ? pp.metin.slice(0, 20000) : ''}`, gorseller.length ? { images: gorse
   const blokEkle = () => { const b = yeniBlok({ blockName: `Blok ${K.blocks.length + 1}` }); yaz({ blocks: [...K.blocks, b], acikBlok: b.id }); };
 
   const belgeOku = async (files, mevcut) => {
-    setOkuHata(''); setYukleniyor(true);
+    setOkuHata(''); setYukleniyor(true); ilerlet(2, 9, 4, 'Belgeler kaydediliyor');
     try {
       let kayitIds = mevcut ? mevcut.map(k => ({ id: k.id, ad: k.ad })) : [];
       if (!mevcut) try {
@@ -3926,7 +3936,8 @@ ${pp.metin ? pp.metin.slice(0, 20000) : ''}`, gorseller.length ? { images: gorse
       if (!sample) throw new Error('Claude analizi bu görünümde kullanılamıyor.');
       const gorselVar = !!(sample.limits && (await sample.limits()).images);
       let metin = '', gorseller = [];
-      for (const f of files) {
+      for (const [fi, f] of files.entries()) {
+        ilerlet(10 + Math.round(25 * fi / files.length), 10 + Math.round(25 * (fi + 1) / files.length), 3, `Belgeler hazırlanıyor (${fi + 1} / ${files.length})`);
         const p = await parca(f, gorselVar);
         metin += `\n--- BELGE: ${f.name} ---\n` + (p.metin ? p.metin.slice(0, 40000) : '');
         if (p.gorseller) { metin += `[görseller: ${gorseller.length + 1}-${gorseller.length + p.gorseller.length}]`; gorseller.push(...p.gorseller.slice(0, 12 - gorseller.length)); }
@@ -3939,7 +3950,9 @@ Müteahhit sözleşme tarihini (contractDate) yapı ruhsatındaki 41 numaralı s
 İskan belgesinde (yapı kullanma izin belgesi) numaralı kutulardan oku: yapiSahibi = 31 numaralı kutudaki YAPI SAHİBİ adı / unvanı (yapiSahibiTc = aynı kutudaki T.C. kimlik no ya da vergi no), yapiMuteahhidi = 36 numaralı kutudaki YAPI MÜTEAHHİDİ adı / unvanı (yapiMuteahhidiTc = aynı kutudaki T.C. kimlik no ya da vergi no), ada = 4 numaralı kutu, parsel = 5 numaralı kutu, licenseDate = 13 numaralı kutudaki İLK yapı ruhsat tarihi (birden çok ruhsat tarihi varsa en eskisi), completionDate = 10 numaralı kutudaki BELGE ONAY TARİHİ. İskan belgesindeki ŞANTİYE ŞEFİ bölümünden: santiyeSefi = şantiye şefinin adı soyadı, santiyeSefiTc = T.C. kimlik no (yalnız rakam), santiyeSefiUnvan = unvanı/mesleği (örn. İnşaat Mühendisi, Mimar), santiyeSefiSicil = oda sicil no.
 Her kayıt: {"il":metin,"ilce":metin,"mahalle":metin,"ada":metin,"parsel":metin,"blockName":metin,"buildingClass":"belgede (ruhsat / iskan) yazılı yapı sınıfı, olduğu gibi (örn. IV-A, III-B); bugünkü tebliğe çevirme. Yapı sınıfı iskan belgesinde (ve ruhsat formunda) 75 numaralı kutuda (Yapının sınıfı, örn. III) ve 76 numaralı kutuda (Yapının grubu, örn. A) yazar: bu iki kutuyu görselden harf harf oku ve birleştir (örn. III ve A → III-A); grup harfini komşu satır ya da sütundan alma, A ile B'yi karıştırma","yapiYuksekligi":sayı (belgedeki yapı yüksekliği, m) veya null,"katSayisi":sayı veya null,"konutMu":true / false / null (yapının kullanım amacı konut / apartman ise true),"areaM2":sayı (yapı inşaat alanı, m²),"licenseDate":"ilk yapı ruhsat tarihi (iskanda 13 numaralı kutu)","contractDate":"yapı ruhsatının 41 numaralı satırındaki müteahhit sözleşme tarihi (ruhsat yoksa iskan belgesindeki müteahhit sözleşme tarihi)","completionDate":"iş bitim tarihi = iskan belgesinin 10 numaralı kutusundaki belge onay tarihi","yapiSahibi":"yapı sahibi adı/unvanı (iskanda 31 numaralı kutu)","yapiMuteahhidi":"yapı müteahhidi adı/unvanı (iskanda 36 numaralı kutu)","yapiSahibiTc":"yapı sahibinin T.C. kimlik / vergi no (yalnız rakam)","yapiMuteahhidiTc":"yapı müteahhidinin T.C. kimlik / vergi no (yalnız rakam)","santiyeSefi":"iskandaki şantiye şefi adı soyadı","santiyeSefiTc":"şantiye şefi T.C. (yalnız rakam)","santiyeSefiUnvan":"şantiye şefi unvanı","santiyeSefiSicil":"şantiye şefi oda sicil no","documentType":"iskan veya is_bitirme","sourceFile":"kaydın okunduğu BELGE dosya adı"}
 ${metin}`;
+      ilerlet(35, 82, 25 + 8 * files.length, 'Belgeler okunuyor');
       const ham = await jsonIste(sample, komut, gorseller.length ? { images: gorseller, cache: false } : { cache: false });
+      ilerlet(82, 95, 20, 'Okunan bilgiler kontrol ediliyor');
       const hamListe = (Array.isArray(ham) ? ham : [ham]).filter(Boolean);
       // Metinde açıkça yazan alanı yakala (tek bloklu belgelerde Claude kaçırırsa)
       if (hamListe.length === 1 && !sayiTR(hamListe[0].areaM2)) {
@@ -3990,6 +4003,7 @@ Yalnızca JSON dizisi döndür: [{"sira":sayı,"contractDate":"YYYY-MM-DD" veya 
           }
         } catch { /* ikinci deneme başarısızsa uyarı verilir */ }
       }
+      ilerlet(96, 96, 0, 'Bloklar oluşturuluyor');
       const uyarilar = [];
       const liste = hamListe.map((h, i) => {
         const ad = h.blockName || `Blok ${K.blocks.length + i + 1}`;
@@ -4026,7 +4040,7 @@ Yalnızca JSON dizisi döndür: [{"sira":sayı,"contractDate":"YYYY-MM-DD" veya 
       const eskiler = K.blocks.filter(b => !(b.evrakIds || []).some(id => yenidenIds.has(id)));
       yaz({ blocks: [...eskiler, ...liste], okunan: [...new Set([...(K.okunan || []), ...kayitIds.map(k => k.id)])] });
       bildir(`${liste.length} blok belgeden okundu.${uyarilar.length ? ` ${uyarilar.length} blokta okunamayan bilgi var; kırmızı blokları açıp girin.` : ' Lütfen değerleri kontrol edin.'}`);
-    } catch (e) { setOkuHata((e && e.message) || 'Belge okunamadı.'); } finally { setYukleniyor(false); }
+    } catch (e) { setOkuHata((e && e.message) || 'Belge okunamadı.'); } finally { if (surunme.current) clearInterval(surunme.current); setIlerleme(null); setYukleniyor(false); }
   };
 
   // Kullanıcı isteği (08.12.2026): okunamayan bilgiler için belge, yalnız eksik alanlara odaklanılarak yeniden okunur;
@@ -4137,6 +4151,14 @@ ${metin}`;
             <div className="flex flex-col gap-4 md:flex-row md:items-center">
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-bold uppercase tracking-widest text-uyari-700">Belgeler</div>
+                {yukleniyor && ilerleme && (
+                  <div className="mt-2 max-w-xl">
+                    <div className="flex items-baseline justify-between gap-3 text-xs font-semibold text-ink-700"><span>{ilerleme.adim}…</span><span className="tabular-nums text-sm font-extrabold text-ink">%{Math.min(99, Math.round(ilerleme.y))}</span></div>
+                    <div className="mt-1 h-3 overflow-hidden rounded-full bg-white ring-1 ring-amber-300" role="progressbar" aria-label="Belge okuma ilerlemesi" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ilerleme.y)}>
+                      <div className="h-full rounded-full bg-amber-400 transition-[width] duration-500 ease-out" style={{ width: `${Math.min(99, ilerleme.y)}%` }} />
+                    </div>
+                  </div>
+                )}
                 <h3 className="mt-1 text-xl font-extrabold text-ink sm:text-2xl">{yukleniyor ? 'Belgeler okunuyor…' : evraklar.length ? `${evraklar.length} YAMBİS belgesi yüklü` : 'YAMBİS belgelerini yükleyin, bloklar otomatik dolsun'}</h3>
                 <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink-700">İskan (yapı kullanma izni), yapı ruhsatı ve iş bitirme / iş deneyim belgelerini buradan yükleyin. Belgeler okunur, her yapı için bir blok kaydı oluşturulur ve belgeler bu başvuru dosyasında saklanır.</p>
               </div>
