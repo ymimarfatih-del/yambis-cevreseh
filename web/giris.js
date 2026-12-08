@@ -22,17 +22,11 @@
   function girisEkrani(mesaj) {
     ekran('<p class="mt-3 text-sm leading-relaxed text-white/80">Devam etmek için giriş yapın. Siteyi yalnız yöneticinin onayladığı kişiler kullanabilir.</p>'
       + '<div class="mt-6 space-y-3">'
-      + '<button id="g-google" type="button" class="flex w-full items-center justify-center gap-2 rounded-xl bg-baret px-5 py-3 text-sm font-extrabold text-ink-900 hover:brightness-105">Google ile giriş yap</button>'
-      + '<div class="flex items-center gap-3 text-[11px] text-white/50"><span class="h-px flex-1 bg-white/20"></span>ya da<span class="h-px flex-1 bg-white/20"></span></div>'
       + '<form id="g-form" class="space-y-2"><label class="block text-xs font-semibold text-white/80" for="g-eposta">E-posta adresi</label>'
       + '<input id="g-eposta" type="email" required autocomplete="email" class="w-full rounded-xl border border-white/30 bg-white/10 px-4 py-3 text-sm text-white placeholder-white/40" placeholder="ornek@firma.com">'
-      + '<button type="submit" class="w-full rounded-xl border border-white/30 px-5 py-3 text-sm font-semibold text-white hover:bg-white/10">Giriş bağlantısı gönder</button></form>'
+      + '<button type="submit" class="w-full rounded-xl bg-baret px-5 py-3 text-sm font-extrabold text-ink-900 hover:brightness-105">Giriş bağlantısı gönder</button></form>'
       + '<p id="g-mesaj" role="status" class="min-h-[1.25rem] text-center text-xs text-white/80">' + yazi(mesaj || '') + '</p></div>');
     const msj = (t) => { document.getElementById('g-mesaj').textContent = t; };
-    document.getElementById('g-google').onclick = async () => {
-      const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
-      if (error) msj('Google ile giriş başlatılamadı: ' + error.message);
-    };
     document.getElementById('g-form').onsubmit = async (e) => {
       e.preventDefault();
       const eposta = document.getElementById('g-eposta').value.trim();
