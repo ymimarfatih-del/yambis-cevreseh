@@ -370,12 +370,21 @@ async function parca(f, gorselVar) {
       if (yalin > 200 && (yalin / Math.min(pdf.numPages, 40) > 120 || !gorselVar)) {
         // kısa resmi formlar (ruhsat, iskan) taranıp metne çevrilmiş olabilir; kutulardaki el yazısı / küçük değerler metinde kaybolur, bu yüzden ilk sayfaların görüntüsü de eklenir
         if (!gorselVar || pdf.numPages > 6) return { metin };
+        // ilk sayfa üst ve alt yarı olarak (küçük kutular okunabilsin diye büyük çözünürlükte), ikinci sayfa tek parça
         const gorseller = [];
         for (let i = 1; i <= Math.min(pdf.numPages, 2); i++) {
-          const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 2 });
+          const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: i === 1 ? 2.6 : 1.8 });
           const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
           await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-          gorseller.push(await gorselBlob(cv)); cv.width = cv.height = 0;
+          if (i === 1) {
+            const yuk = Math.round(cv.height * 0.55);
+            for (const ust of [0, cv.height - yuk]) {
+              const k = document.createElement('canvas'); k.width = cv.width; k.height = yuk;
+              k.getContext('2d').drawImage(cv, 0, ust, cv.width, yuk, 0, 0, cv.width, yuk);
+              gorseller.push(await gorselBlob(k)); k.width = k.height = 0;
+            }
+          } else gorseller.push(await gorselBlob(cv));
+          cv.width = cv.height = 0;
         }
         return { metin, gorseller };
       } }
@@ -1569,6 +1578,13 @@ const muafiyetListesi = (iso) => (iso && iso < '2025-09-16' ? MUAFIYET_LISTESI_E
 function normalizeBuildingClass(raw) {
     if (!raw)
         return 'III-B';
+    // önce "III-A", "III A", "3A", "III. sınıf A grubu" gibi yazımlarda sınıf ve grup harfini birlikte ara
+    const duz = String(raw).toLocaleUpperCase('tr-TR').replace(/İ/g, 'I');
+    const m = duz.match(/(?:^|[^A-Z0-9])(V|IV|III|II|I|[1-5])[^A-Z0-9]*(?:SINIF[^A-Z0-9]*)?(?:GRUBU?[^A-Z0-9]*)?([A-D])(?![A-Z])/);
+    if (m) {
+        const k = { '1': 'I', '2': 'II', '3': 'III', '4': 'IV', '5': 'V' }[m[1]] || m[1];
+        if (ROMAN_TO_CLASS_MAP[k + m[2]]) return ROMAN_TO_CLASS_MAP[k + m[2]];
+    }
     const cleaned = raw
         .toUpperCase()
         .replace(/SINIF|GRUBU|GRUP|YAPI/g, '')
@@ -3917,7 +3933,7 @@ ${pp.metin ? pp.metin.slice(0, 20000) : ''}`, gorseller.length ? { images: gorse
       }
       const komut = `Aşağıdaki iskan (yapı kullanma izin) belgesi, yapı ruhsatı veya iş bitirme belgelerinden her yapı/blok için bir kayıt çıkar.
 Yalnızca JSON dizisi döndür. Bulamadığın alan için null yaz, tahmin etme. Tarihleri YYYY-MM-DD ver.
-Bir belgenin hem metni hem görseli verildiyse metin taramadan otomatik çıkarılmıştır ve numaralı kutulardaki değerler eksik ya da yanlış olabilir: numaralı kutuları görselden oku, metin ile görsel çelişirse görseli esas al.
+Bir belgenin hem metni hem görseli verildiyse metin taramadan otomatik çıkarılmıştır ve numaralı kutulardaki değerler eksik ya da yanlış olabilir: numaralı kutuları görselden oku, metin ile görsel çelişirse görseli esas al. İlk sayfa üst yarı ve alt yarı olarak iki ayrı görselde verilir. Romen rakamlarındaki I çubuklarını tek tek say (I, II, III ve IV'ü karıştırma).
 Yapı inşaat alanını "toplam inşaat alanı", "yapı inşaat alanı", "toplam alan", "brüt alan", "yapı alanı", "kat alanları toplamı" gibi ifadelerin yanında ara; metrekare (m²) cinsinden, yalnızca sayı olarak ver (örn. 1250.75). Birden çok katın alanı ayrı verilmişse ve toplam yazmıyorsa topla.
 Müteahhit sözleşme tarihini (contractDate) yapı ruhsatındaki 41 numaralı satırdan al: YAPI MÜTEAHHİDİ bölümündeki "Sözleşme Tarihi". Bu tarihi yapı ruhsat tarihiyle (licenseDate) karıştırma. Ruhsat yoksa iskan belgesinde yazan müteahhit sözleşme tarihini kullan.
 İskan belgesinde (yapı kullanma izin belgesi) numaralı kutulardan oku: yapiSahibi = 31 numaralı kutudaki YAPI SAHİBİ adı / unvanı (yapiSahibiTc = aynı kutudaki T.C. kimlik no ya da vergi no), yapiMuteahhidi = 36 numaralı kutudaki YAPI MÜTEAHHİDİ adı / unvanı (yapiMuteahhidiTc = aynı kutudaki T.C. kimlik no ya da vergi no), ada = 4 numaralı kutu, parsel = 5 numaralı kutu, licenseDate = 13 numaralı kutudaki İLK yapı ruhsat tarihi (birden çok ruhsat tarihi varsa en eskisi), completionDate = 10 numaralı kutudaki BELGE ONAY TARİHİ. İskan belgesindeki ŞANTİYE ŞEFİ bölümünden: santiyeSefi = şantiye şefinin adı soyadı, santiyeSefiTc = T.C. kimlik no (yalnız rakam), santiyeSefiUnvan = unvanı/mesleği (örn. İnşaat Mühendisi, Mimar), santiyeSefiSicil = oda sicil no.
