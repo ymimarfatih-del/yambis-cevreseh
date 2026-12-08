@@ -1,0 +1,12 @@
+{
+  "name": "yambis",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "derle": "node scripts/derle.mjs",
+    "onizle": "node scripts/derle.mjs && npx --yes serve dist"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}
