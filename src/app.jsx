@@ -4599,6 +4599,16 @@ ${metin}`;
                         <td className="num px-1.5 py-1.5 font-semibold">{ybTL(r.acceptedAmountTl)}</td>
                         <td className="max-w-[18rem] px-1.5 py-1.5 text-ink-700">{r.utilityNote}{r.regulatory.disqualificationReason ? <span className="block text-red-700">{r.regulatory.disqualificationReason}</span> : null}{r.method2.warning ? <span className="block text-uyari-700">{r.method2.warning}</span> : null}{(() => { const c = r.method2.capAnalysis; return r.block.documentType !== 'is_bitirme' && c && c.clampStatus && c.clampStatus !== 'within_bounds' && c.appliedCoefficient != null && r.method2.escalationRatio != null ? <span className="block font-semibold text-uyari-700">{c.clampStatus === 'clamped_max_130' ? `⚠ Yİ-ÜFE ${YB.formatNumberTR(r.method2.escalationRatio, 4)} → 1,30 üst sınırı ${YB.formatNumberTR(c.appliedCoefficient, 4)} uygulandı` : `⚠ Yİ-ÜFE ${YB.formatNumberTR(r.method2.escalationRatio, 4)}, 0,90 alt sınırının (${YB.formatNumberTR(c.appliedCoefficient, 4)}) altında · alt sınır Birim Fiyat yöntemiyle karşılanıyor`}</span> : null; })()}</td>
                       </tr>))}</tbody>
+                    {(() => { const bl = sonuc.allBlocks, top = f => bl.reduce((t, r) => t + (Number(f(r)) || 0), 0); return (
+                      <tfoot><tr className="border-t-2 border-ink bg-paper font-bold">
+                        <td className="px-1.5 py-2" colSpan={3}>Toplam ({bl.length} blok)</td>
+                        <td className="num px-1.5 py-2">{fmt(top(r => r.block.areaM2))}</td>
+                        <td className="num px-1.5 py-2">{ybTL(top(r => r.method1.calculatedAmountTl))}</td>
+                        <td className="num px-1.5 py-2">{ybTL(top(r => r.method2.calculatedAmountTl))}</td>
+                        <td className="px-1.5 py-2"></td>
+                        <td className="num px-1.5 py-2">{ybTL(top(r => r.acceptedAmountTl))}</td>
+                        <td className="px-1.5 py-2 font-normal text-ink-700">Toplam iş deneyimi: {ybTL(sonuc.grandTotalExperienceTl)} · {ybToplamNotu(sonuc)}</td>
+                      </tr></tfoot>); })()}
                   </table>
                 </div>
               </Kart>
