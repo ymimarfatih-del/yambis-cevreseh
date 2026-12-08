@@ -29,6 +29,37 @@ const kullaniciIstemcisi = (jeton: string) =>
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+// Şifresiz giriş için sunucu anahtarı (Supabase bunu fonksiyona kendisi verir)
+function sunucuAnahtari(): string {
+  try {
+    const s = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}") as Record<string, string>;
+    const k = s.default || Object.values(s)[0];
+    if (k) return k;
+  } catch { /* yok */ }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+}
+const yoneticiIstemcisi = () =>
+  createClient(Deno.env.get("SUPABASE_URL")!, sunucuAnahtari(), { auth: { persistSession: false, autoRefreshToken: false } });
+
+// Onaylı e-posta için e-posta göndermeden tek kullanımlık giriş jetonu üretir (yönetici kararı: şifresiz giriş)
+async function sifresizGiris(eposta: string): Promise<{ durum: number; govde: unknown }> {
+  eposta = eposta.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(eposta) || eposta.length > 200) return { durum: 400, govde: { kod: "hata", mesaj: "Geçerli bir e-posta adresi yazın." } };
+  const ad = yoneticiIstemcisi();
+  const { data: onay, error: oe } = await ad.from("onayli_kisiler").select("eposta").ilike("eposta", eposta.replace(/[\\%_]/g, "\\$&")).maybeSingle();
+  if (oe) { console.error("giris onay", oe.message); return { durum: 500, govde: { kod: "hata", mesaj: "Onay bilgisi okunamadı." } }; }
+  if (!onay) return { durum: 403, govde: { kod: "onaysiz", mesaj: "Bu e-posta adresi onaylı kişiler listesinde değil. Yöneticiye başvurun." } };
+  let { data, error } = await ad.auth.admin.generateLink({ type: "magiclink", email: eposta });
+  if (error) {
+    // kişi ilk kez giriyorsa hesabı açılır
+    const { error: ce } = await ad.auth.admin.createUser({ email: eposta, email_confirm: true });
+    if (ce) console.error("giris createUser", ce.message);
+    ({ data, error } = await ad.auth.admin.generateLink({ type: "magiclink", email: eposta }));
+  }
+  if (error || !data?.properties?.hashed_token) { console.error("giris generateLink", error?.message); return { durum: 500, govde: { kod: "hata", mesaj: "Giriş yapılamadı. Biraz sonra yeniden deneyin." } }; }
+  return { durum: 200, govde: { token_hash: data.properties.hashed_token } };
+}
+
 function cors(koken: string | null): Record<string, string> {
   const izin = IZINLI_KOKENLER.includes("*") ? "*" : (koken && IZINLI_KOKENLER.includes(koken) ? koken : IZINLI_KOKENLER[0] || "");
   return {
@@ -52,6 +83,13 @@ Deno.serve(async (istek) => {
     new Response(JSON.stringify(govde), { status: durum, headers: { ...baslik, "Content-Type": "application/json" } });
   if (istek.method === "OPTIONS") return new Response("ok", { headers: baslik });
   if (istek.method !== "POST") return yanit(405, { kod: "hata", mesaj: "Yalnız POST kabul edilir." });
+
+  if (new URL(istek.url).searchParams.get("islem") === "giris") {
+    let g: { eposta?: string };
+    try { g = await istek.json(); } catch { return yanit(400, { kod: "hata", mesaj: "İstek okunamadı." }); }
+    const s = await sifresizGiris(String(g.eposta || ""));
+    return yanit(s.durum, s.govde);
+  }
 
   // 1) oturum
   const jeton = (istek.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
