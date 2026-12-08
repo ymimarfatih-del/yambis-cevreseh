@@ -379,6 +379,7 @@
       if (error) { msj('Gönderilemedi: ' + error.message, true); return; }
       kapat();
       bildirimBalonu('Teşekkürler, bildiriminiz yöneticiye iletildi.');
+      if (bildirimDugmesi) bildirimSay();
     };
     document.getElementById('ybs-h-metin').focus();
   }
