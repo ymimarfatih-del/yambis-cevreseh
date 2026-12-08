@@ -3589,6 +3589,15 @@ const ybHesapBloklari = bl => bl.map(b => {
   if (ybAyniKisi(b) && b.licenseDate) return { ...b, contractDate: '', _sozlesmeTarihi: b.contractDate, _ruhsatEsas: true };
   return { ...b, licenseDate: b.contractDate };
 });
+// toplam iş deneyiminin hangi kuraldan geldiğini tek cümleyle açıklar
+const ybToplamNotu = s => {
+  if (!s) return '';
+  const m1 = s.portfolioMethod1Single2xTl, m2 = s.portfolioMethod2FiveYear3xCapTl;
+  if (s.winningOverallSource === 'diploma') return `Diploma deneyimi ${ybTL(s.diplomaContributionTl)}; belgelerden bulunan ${ybTL(s.blocksTotalAcceptedTl)} daha düşük olduğu için diploma esas alındı.`;
+  if (s.winningPortfolioMethod === 'single_2x') return `En büyük iş × 2 → ${s.maxSingle15YrItemLabel ? s.maxSingle15YrItemLabel + ': ' : ''}${ybTL(s.maxSingle15YrBaseTl)} × 2 = ${ybTL(m1)}. Son 5 yıl toplamı (${ybTL(m2)}) daha düşük kaldı.`;
+  const sinirli = s.rawLast5YrSumBaseTl > s.threeTimesLargestJobCapTl;
+  return `Son 5 yıl toplamı → son 5 yılda biten işlerin toplamı ${ybTL(s.rawLast5YrSumBaseTl)}${sinirli ? `, en büyük işin 3 katıyla (${ybTL(s.maxSingle15YrBaseTl)} × 3 = ${ybTL(s.threeTimesLargestJobCapTl)}) sınırlandı` : ` (en büyük işin 3 katı ${ybTL(s.threeTimesLargestJobCapTl)} sınırını aşmadı)`}. En büyük iş × 2 (${ybTL(m1)}) daha düşük kaldı.`;
+};
 const ybYontemOrani = r => (r && r.method1 && r.method2 && r.method1.calculatedAmountTl > 0 && r.method2.calculatedAmountTl > 0 ? r.method2.calculatedAmountTl / r.method1.calculatedAmountTl : null);
 const ybTarih = t => (t ? String(t).split('-').reverse().join('.') : '');
 // Kullanıcı kararı (08.12.2026): "o tarihteki sınıf" = ruhsatta/iskanda yazan sınıf. Bugünkü sınıf ruhsattaki bilgilerden bulunur:
@@ -4394,6 +4403,7 @@ ${metin}`;
                   <span className="num text-3xl font-extrabold text-white">{ybTL(sonuc.grandTotalExperienceTl)}</span>
                   {sonuc.winningOverallSource === 'diploma' && <span className="text-base font-semibold text-white/70">· kaynak: diploma</span>}
                 </div>
+                <p className="num mt-1 text-sm font-semibold text-amber-300">Nasıl bulundu: {ybToplamNotu(sonuc)}</p>
                 {sonuc.winningOverallSource !== 'diploma' && (() => {
                   const bl = ybSonucSirala(sonuc.allBlocks);
                   const say = t => bl.filter(r => (t === 'is_bitirme') === (r.block.documentType === 'is_bitirme')).length;
