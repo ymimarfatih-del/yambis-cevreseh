@@ -23,8 +23,9 @@ await build({
 writeFileSync('dist/index.html', readFileSync('src/sablon.html', 'utf8').replaceAll('__SURUM__', surum));
 copyFileSync('web/giris.js', 'dist/giris.js');
 const ayar = {
-  supabaseUrl: process.env.SUPABASE_URL || '',
-  supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
+  // herkese açık değerler (yayınlanabilir anahtar tarayıcıda kullanılmak içindir; veriler RLS ile korunur)
+  supabaseUrl: process.env.SUPABASE_URL || 'https://ntsqscgolclmllaxbeao.supabase.co',
+  supabaseAnonKey: process.env.SUPABASE_ANON_KEY || 'sb_publishable_scJ9FqSlmhWSmu1pmyo-ag_S-aEYt3e',
   surum,
 };
 writeFileSync('dist/config.js', 'window.YAMBIS_AYAR = ' + JSON.stringify(ayar) + ';\n');
