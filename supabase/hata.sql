@@ -27,3 +27,6 @@ create policy "yonetici siler" on public.hata_bildirimleri for delete to authent
 
 grant select, insert, update, delete on public.hata_bildirimleri to authenticated;
 grant usage, select on sequence public.hata_bildirimleri_id_seq to authenticated;
+
+-- Şifresiz giriş: sunucu fonksiyonu (oku?islem=giris) onay listesini sunucu anahtarıyla okur
+grant select on public.onayli_kisiler to service_role;

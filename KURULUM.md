@@ -30,9 +30,9 @@ Belge okuma fonksiyonu (`supabase/functions/oku/index.ts`) Supabase panelinden y
 
 ## 4. Kişileri onaylama
 
-Siteye yalnız `onayli_kisiler` tablosundaki e-posta adresleri girebilir. Onaylı olmayan biri giriş yapınca "henüz onaylanmadı" mesajını görür.
+Siteye yalnız `onayli_kisiler` tablosundaki e-posta adresleri girebilir. Giriş şifresizdir: onaylı adresi yazan kişi e-posta beklemeden direkt girer (yönetici kararı). Bu yüzden adresi bilen başka biri de o kişi adına girebilir. Onaylı olmayan biri giriş yapınca "henüz onaylanmadı" mesajını görür.
 
-En kolay yol sitenin kendisidir: yönetici olarak giriş yapınca sağ üstte sarı **Kişiler** düğmesi çıkar. Orada e-posta ekleyip çıkarabilir, günlük sınırı değiştirebilir, kişinin bugün kaç belge okuttuğunu ve son giriş zamanını görebilirsiniz. Bu ekran için `supabase/yonetici.sql` dosyasının SQL Editor'de bir kez çalıştırılmış olması gerekir.
+En kolay yol sitenin kendisidir: yönetici olarak giriş yapınca sağ üstte sarı **Kişiler** düğmesi çıkar. Orada e-posta ekleyip çıkarabilir, günlük sınırı değiştirebilir, kişinin bugün kaç belge okuttuğunu ve son giriş zamanını görebilirsiniz. Kullanıcılar üstteki kırmızı **Hata bildir** düğmesiyle sorun yazıp ekran görüntüsü gönderebilir; yönetici girişinde **Bildirimler** düğmesinde ve sağ altta okunmamış sayı görünür. Bu ekranlar için `supabase/yonetici.sql` ve `supabase/hata.sql` dosyalarının SQL Editor'de bir kez çalıştırılmış olması gerekir.
 
 Aynı işler Supabase panelinden de yapılabilir:
 
