@@ -366,7 +366,19 @@ async function parca(f, gorselVar) {
       });
       metin += `\n[sayfa ${i} sonu]\n`;
     }
-    { const yalin = metin.replace(/\[sayfa \d+ sonu\]/g, '').replace(/\s/g, '').length; if (yalin > 200 && (yalin / Math.min(pdf.numPages, 40) > 120 || !gorselVar)) return { metin }; }
+    { const yalin = metin.replace(/\[sayfa \d+ sonu\]/g, '').replace(/\s/g, '').length;
+      if (yalin > 200 && (yalin / Math.min(pdf.numPages, 40) > 120 || !gorselVar)) {
+        // kısa resmi formlar (ruhsat, iskan) taranıp metne çevrilmiş olabilir; kutulardaki el yazısı / küçük değerler metinde kaybolur, bu yüzden ilk sayfaların görüntüsü de eklenir
+        if (!gorselVar || pdf.numPages > 6) return { metin };
+        const gorseller = [];
+        for (let i = 1; i <= Math.min(pdf.numPages, 2); i++) {
+          const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 2 });
+          const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+          await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+          gorseller.push(await gorselBlob(cv)); cv.width = cv.height = 0;
+        }
+        return { metin, gorseller };
+      } }
     if (!gorselVar) throw new Error(`"${f.name}" taranmış bir PDF görünüyor ve görsel analizi bu ortamda kapalı.`);
     const gorseller = [];
     for (let i = 1; i <= Math.min(pdf.numPages, 12); i++) {
@@ -3905,10 +3917,11 @@ ${pp.metin ? pp.metin.slice(0, 20000) : ''}`, gorseller.length ? { images: gorse
       }
       const komut = `Aşağıdaki iskan (yapı kullanma izin) belgesi, yapı ruhsatı veya iş bitirme belgelerinden her yapı/blok için bir kayıt çıkar.
 Yalnızca JSON dizisi döndür. Bulamadığın alan için null yaz, tahmin etme. Tarihleri YYYY-MM-DD ver.
+Bir belgenin hem metni hem görseli verildiyse metin taramadan otomatik çıkarılmıştır ve numaralı kutulardaki değerler eksik ya da yanlış olabilir: numaralı kutuları görselden oku, metin ile görsel çelişirse görseli esas al.
 Yapı inşaat alanını "toplam inşaat alanı", "yapı inşaat alanı", "toplam alan", "brüt alan", "yapı alanı", "kat alanları toplamı" gibi ifadelerin yanında ara; metrekare (m²) cinsinden, yalnızca sayı olarak ver (örn. 1250.75). Birden çok katın alanı ayrı verilmişse ve toplam yazmıyorsa topla.
 Müteahhit sözleşme tarihini (contractDate) yapı ruhsatındaki 41 numaralı satırdan al: YAPI MÜTEAHHİDİ bölümündeki "Sözleşme Tarihi". Bu tarihi yapı ruhsat tarihiyle (licenseDate) karıştırma. Ruhsat yoksa iskan belgesinde yazan müteahhit sözleşme tarihini kullan.
 İskan belgesinde (yapı kullanma izin belgesi) numaralı kutulardan oku: yapiSahibi = 31 numaralı kutudaki YAPI SAHİBİ adı / unvanı (yapiSahibiTc = aynı kutudaki T.C. kimlik no ya da vergi no), yapiMuteahhidi = 36 numaralı kutudaki YAPI MÜTEAHHİDİ adı / unvanı (yapiMuteahhidiTc = aynı kutudaki T.C. kimlik no ya da vergi no), ada = 4 numaralı kutu, parsel = 5 numaralı kutu, licenseDate = 13 numaralı kutudaki İLK yapı ruhsat tarihi (birden çok ruhsat tarihi varsa en eskisi), completionDate = 10 numaralı kutudaki BELGE ONAY TARİHİ. İskan belgesindeki ŞANTİYE ŞEFİ bölümünden: santiyeSefi = şantiye şefinin adı soyadı, santiyeSefiTc = T.C. kimlik no (yalnız rakam), santiyeSefiUnvan = unvanı/mesleği (örn. İnşaat Mühendisi, Mimar), santiyeSefiSicil = oda sicil no.
-Her kayıt: {"il":metin,"ilce":metin,"mahalle":metin,"ada":metin,"parsel":metin,"blockName":metin,"buildingClass":"belgede (ruhsat / iskan) yazılı yapı sınıfı, olduğu gibi (örn. IV-A, III-B); bugünkü tebliğe çevirme. Yapı ruhsatında sınıf 75 ve 76 numaralı sütunlarda yazar (sınıf ve grup harfi): bu iki sütunu kendi satırından harf harf oku ve birleştir (örn. III ve A → III-A); grup harfini komşu satır ya da sütundan alma, A ile B'yi karıştırma","yapiYuksekligi":sayı (belgedeki yapı yüksekliği, m) veya null,"katSayisi":sayı veya null,"konutMu":true / false / null (yapının kullanım amacı konut / apartman ise true),"areaM2":sayı (yapı inşaat alanı, m²),"licenseDate":"ilk yapı ruhsat tarihi (iskanda 13 numaralı kutu)","contractDate":"yapı ruhsatının 41 numaralı satırındaki müteahhit sözleşme tarihi (ruhsat yoksa iskan belgesindeki müteahhit sözleşme tarihi)","completionDate":"iş bitim tarihi = iskan belgesinin 10 numaralı kutusundaki belge onay tarihi","yapiSahibi":"yapı sahibi adı/unvanı (iskanda 31 numaralı kutu)","yapiMuteahhidi":"yapı müteahhidi adı/unvanı (iskanda 36 numaralı kutu)","yapiSahibiTc":"yapı sahibinin T.C. kimlik / vergi no (yalnız rakam)","yapiMuteahhidiTc":"yapı müteahhidinin T.C. kimlik / vergi no (yalnız rakam)","santiyeSefi":"iskandaki şantiye şefi adı soyadı","santiyeSefiTc":"şantiye şefi T.C. (yalnız rakam)","santiyeSefiUnvan":"şantiye şefi unvanı","santiyeSefiSicil":"şantiye şefi oda sicil no","documentType":"iskan veya is_bitirme","sourceFile":"kaydın okunduğu BELGE dosya adı"}
+Her kayıt: {"il":metin,"ilce":metin,"mahalle":metin,"ada":metin,"parsel":metin,"blockName":metin,"buildingClass":"belgede (ruhsat / iskan) yazılı yapı sınıfı, olduğu gibi (örn. IV-A, III-B); bugünkü tebliğe çevirme. Yapı sınıfı iskan belgesinde (ve ruhsat formunda) 75 numaralı kutuda (Yapının sınıfı, örn. III) ve 76 numaralı kutuda (Yapının grubu, örn. A) yazar: bu iki kutuyu görselden harf harf oku ve birleştir (örn. III ve A → III-A); grup harfini komşu satır ya da sütundan alma, A ile B'yi karıştırma","yapiYuksekligi":sayı (belgedeki yapı yüksekliği, m) veya null,"katSayisi":sayı veya null,"konutMu":true / false / null (yapının kullanım amacı konut / apartman ise true),"areaM2":sayı (yapı inşaat alanı, m²),"licenseDate":"ilk yapı ruhsat tarihi (iskanda 13 numaralı kutu)","contractDate":"yapı ruhsatının 41 numaralı satırındaki müteahhit sözleşme tarihi (ruhsat yoksa iskan belgesindeki müteahhit sözleşme tarihi)","completionDate":"iş bitim tarihi = iskan belgesinin 10 numaralı kutusundaki belge onay tarihi","yapiSahibi":"yapı sahibi adı/unvanı (iskanda 31 numaralı kutu)","yapiMuteahhidi":"yapı müteahhidi adı/unvanı (iskanda 36 numaralı kutu)","yapiSahibiTc":"yapı sahibinin T.C. kimlik / vergi no (yalnız rakam)","yapiMuteahhidiTc":"yapı müteahhidinin T.C. kimlik / vergi no (yalnız rakam)","santiyeSefi":"iskandaki şantiye şefi adı soyadı","santiyeSefiTc":"şantiye şefi T.C. (yalnız rakam)","santiyeSefiUnvan":"şantiye şefi unvanı","santiyeSefiSicil":"şantiye şefi oda sicil no","documentType":"iskan veya is_bitirme","sourceFile":"kaydın okunduğu BELGE dosya adı"}
 ${metin}`;
       const ham = await jsonIste(sample, komut, gorseller.length ? { images: gorseller, cache: false } : { cache: false });
       const hamListe = (Array.isArray(ham) ? ham : [ham]).filter(Boolean);
@@ -4004,7 +4017,7 @@ Yalnızca JSON dizisi döndür: [{"sira":sayı,"contractDate":"YYYY-MM-DD" veya 
   // istenirse daha net bir dosya yüklenip o bloka bağlanır ve ondan okunur. Yalnız boş alanlar doldurulur.
   const EKSIK_TARIF = {
     areaM2: 'areaM2: toplam yapı inşaat alanı (m², yalnız sayı; "toplam inşaat alanı", "yapı alanı", "brüt alan" yanında; katlar ayrı verilmişse topla)',
-    buildingClass: 'buildingClass: belgede yazılı yapı sınıfı, olduğu gibi (örn. IV-A, III-B). Yapı ruhsatında 75 ve 76 numaralı sütunlardaki sınıf ve grup harfini harf harf oku ve birleştir (örn. III ve A → III-A); A ile B\'yi karıştırma',
+    buildingClass: 'buildingClass: belgede yazılı yapı sınıfı, olduğu gibi (örn. IV-A, III-B). İskan / ruhsat formunda 75 numaralı kutudaki sınıfı ve 76 numaralı kutudaki grup harfini görselden harf harf oku ve birleştir (örn. III ve A → III-A); A ile B\'yi karıştırma',
     contractDate: 'contractDate: yapı ruhsatının 41 numaralı satırı, YAPI MÜTEAHHİDİ bölümündeki "Sözleşme Tarihi" (ruhsat tarihini verme)',
     licenseDate: 'licenseDate: iskan belgesinin 13 numaralı kutusundaki ilk yapı ruhsat tarihi (birden çoksa en eskisi)',
     completionDate: 'completionDate: iskan belgesinin 10 numaralı kutusundaki belge onay tarihi',
