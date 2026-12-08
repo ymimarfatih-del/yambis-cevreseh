@@ -164,11 +164,97 @@
   }
 
   function cikisDugmesi(eposta) {
+    const kutu = document.createElement('div');
+    kutu.className = 'no-print fixed right-3 top-3 z-[95] flex gap-2';
     const d = document.createElement('button');
-    d.type = 'button'; d.className = 'no-print fixed right-3 top-3 z-[95] rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-ink-700 shadow-sm hover:bg-white';
+    d.type = 'button'; d.className = 'rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-ink-700 shadow-sm hover:bg-white';
     d.textContent = 'Çıkış'; d.title = eposta + ' hesabından çık';
     d.onclick = async () => { await sb.auth.signOut(); location.reload(); };
-    document.body.appendChild(d);
+    kutu.appendChild(d);
+    document.body.appendChild(kutu);
+    sb.rpc('yonetici_mi').then(({ data }) => {
+      if (!data) return;
+      const y = document.createElement('button');
+      y.type = 'button'; y.className = 'rounded-full bg-baret px-3 py-1.5 text-xs font-bold text-ink-900 shadow-sm hover:brightness-105';
+      y.textContent = 'Kişiler'; y.title = 'Onaylı kişileri ve günlük sınırları yönet';
+      y.onclick = kisilerEkrani;
+      kutu.insertBefore(y, d);
+    });
+  }
+
+  /* ---------- yönetici: Kişiler ekranı ---------- */
+  const tarihYaz = (t) => t ? new Date(t).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' }) : 'Hiç girmedi';
+
+  function kisilerEkrani() {
+    if (document.getElementById('ybs-kisiler')) return;
+    const p = document.createElement('div');
+    p.id = 'ybs-kisiler';
+    p.className = 'no-print fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/50 p-4 sm:p-8';
+    p.innerHTML = '<section role="dialog" aria-modal="true" aria-labelledby="ybs-k-baslik" class="w-full max-w-3xl rounded-2xl bg-white p-5 text-ink-900 shadow-xl sm:p-7">'
+      + '<div class="flex items-start justify-between gap-4"><div><h2 id="ybs-k-baslik" class="text-lg font-extrabold">Kişiler</h2>'
+      + '<p class="mt-1 text-xs text-ink-500">Listedeki e-posta adresleri siteye girebilir. Günlük sınır, bir kişinin bir günde okutabileceği belge sayısıdır.</p></div>'
+      + '<button type="button" data-kapat class="rounded-full px-3 py-1 text-sm font-semibold text-ink-700 hover:bg-slate-100" aria-label="Kapat">✕</button></div>'
+      + '<form id="ybs-k-form" class="mt-5 flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3">'
+      + '<label class="min-w-[14rem] flex-1 text-xs font-semibold text-ink-700">E-posta<input id="ybs-k-eposta" type="email" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" placeholder="ornek@firma.com"></label>'
+      + '<label class="w-28 text-xs font-semibold text-ink-700">Günlük sınır<input id="ybs-k-sinir" type="number" min="0" max="1000" value="50" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"></label>'
+      + '<button type="submit" class="rounded-lg bg-ozalit px-4 py-2 text-sm font-bold text-white hover:brightness-110">Ekle</button></form>'
+      + '<p id="ybs-k-mesaj" role="status" class="mt-2 min-h-[1.25rem] text-xs text-ink-500"></p>'
+      + '<div class="mt-1 overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b border-slate-300 text-xs text-ink-500">'
+      + '<th class="py-2 pr-3 font-semibold">E-posta</th><th class="py-2 pr-3 font-semibold">Günlük sınır</th><th class="py-2 pr-3 font-semibold">Bugün</th><th class="py-2 pr-3 font-semibold">Son giriş</th><th class="py-2"></th>'
+      + '</tr></thead><tbody id="ybs-k-liste"><tr><td colspan="5" class="py-4 text-ink-500">Yükleniyor…</td></tr></tbody></table></div></section>';
+    document.body.appendChild(p);
+    const msj = (t, kotu) => { const m = document.getElementById('ybs-k-mesaj'); m.textContent = t; m.style.color = kotu ? '#b91c1c' : ''; };
+    const kapat = () => { p.remove(); document.removeEventListener('keydown', tus); };
+    const tus = (e) => { if (e.key === 'Escape') kapat(); };
+    document.addEventListener('keydown', tus);
+    p.addEventListener('click', (e) => { if (e.target === p || e.target.closest('[data-kapat]')) kapat(); });
+
+    async function yukle() {
+      const { data, error } = await sb.rpc('kisileri_listele');
+      const tb = document.getElementById('ybs-k-liste');
+      if (!tb) return;
+      if (error) { tb.innerHTML = '<tr><td colspan="5" class="py-4 text-red-700">Liste okunamadı: ' + yazi(error.message) + '</td></tr>'; return; }
+      tb.innerHTML = (data || []).map((k) => '<tr class="border-b border-slate-100" data-eposta="' + yazi(k.eposta) + '">'
+        + '<td class="py-2 pr-3 break-all">' + yazi(k.eposta) + (k.yonetici ? ' <span class="ml-1 rounded bg-baret/30 px-1.5 py-0.5 text-[10px] font-bold uppercase">Yönetici</span>' : '') + '</td>'
+        + '<td class="py-2 pr-3"><input type="number" min="0" max="1000" value="' + yazi(k.gunluk_sinir) + '" data-sinir class="w-20 rounded-lg border border-slate-300 px-2 py-1 text-sm" aria-label="Günlük sınır"></td>'
+        + '<td class="py-2 pr-3 whitespace-nowrap">' + yazi(k.bugun || 0) + ' / ' + yazi(k.gunluk_sinir) + '</td>'
+        + '<td class="py-2 pr-3 whitespace-nowrap text-xs text-ink-500">' + yazi(tarihYaz(k.son_giris)) + '</td>'
+        + '<td class="py-2 whitespace-nowrap text-right"><button type="button" data-kaydet class="rounded-lg px-2 py-1 text-xs font-semibold text-ozalit hover:bg-slate-100">Kaydet</button>'
+        + (k.yonetici ? '' : ' <button type="button" data-sil class="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Çıkar</button>') + '</td></tr>').join('')
+        || '<tr><td colspan="5" class="py-4 text-ink-500">Listede kimse yok.</td></tr>';
+    }
+
+    document.getElementById('ybs-k-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const ep = document.getElementById('ybs-k-eposta').value.trim().toLowerCase();
+      const sn = parseInt(document.getElementById('ybs-k-sinir').value, 10);
+      msj('Kaydediliyor…');
+      const { error } = await sb.rpc('kisi_kaydet', { p_eposta: ep, p_sinir: sn });
+      if (error) { msj('Eklenemedi: ' + error.message, true); return; }
+      msj(ep + ' eklendi. Bu kişi siteye kendi e-postasıyla giriş yapabilir.');
+      document.getElementById('ybs-k-eposta').value = '';
+      yukle();
+    };
+    document.getElementById('ybs-k-liste').addEventListener('click', async (e) => {
+      const tr = e.target.closest('tr[data-eposta]'); if (!tr) return;
+      const ep = tr.getAttribute('data-eposta');
+      if (e.target.closest('[data-kaydet]')) {
+        const sn = parseInt(tr.querySelector('[data-sinir]').value, 10);
+        msj('Kaydediliyor…');
+        const { error } = await sb.rpc('kisi_kaydet', { p_eposta: ep, p_sinir: sn });
+        if (error) { msj('Kaydedilemedi: ' + error.message, true); return; }
+        msj(ep + ' için günlük sınır ' + sn + ' yapıldı.'); yukle();
+      } else if (e.target.closest('[data-sil]')) {
+        const b = e.target.closest('[data-sil]');
+        if (b.dataset.onay !== '1') { b.dataset.onay = '1'; b.textContent = 'Emin misiniz?'; return; }
+        msj('Çıkarılıyor…');
+        const { error } = await sb.rpc('kisi_sil', { p_eposta: ep });
+        if (error) { msj('Çıkarılamadı: ' + error.message, true); return; }
+        msj(ep + ' listeden çıkarıldı. Artık siteye giremez.'); yukle();
+      }
+    });
+    yukle();
+    document.getElementById('ybs-k-eposta').focus();
   }
 
   async function basla() {

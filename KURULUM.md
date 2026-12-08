@@ -32,8 +32,13 @@ Belge okuma fonksiyonu (`supabase/functions/oku/index.ts`) Supabase panelinden y
 
 Siteye yalnız `onayli_kisiler` tablosundaki e-posta adresleri girebilir. Onaylı olmayan biri giriş yapınca "henüz onaylanmadı" mesajını görür.
 
-- **Kişi eklemek için:** Supabase'de **Table Editor → onayli_kisiler → Insert row** deyin ve e-posta adresini yazın.
+En kolay yol sitenin kendisidir: yönetici olarak giriş yapınca sağ üstte sarı **Kişiler** düğmesi çıkar. Orada e-posta ekleyip çıkarabilir, günlük sınırı değiştirebilir, kişinin bugün kaç belge okuttuğunu ve son giriş zamanını görebilirsiniz. Bu ekran için `supabase/yonetici.sql` dosyasının SQL Editor'de bir kez çalıştırılmış olması gerekir.
+
+Aynı işler Supabase panelinden de yapılabilir:
+
+- **Kişi eklemek için:** **Table Editor → onayli_kisiler → Insert row** deyin ve e-posta adresini yazın.
 - **Kişiyi çıkarmak için:** O kişinin satırını silin.
+- **Yönetici yapmak için:** `yonetici` sütununu `true` yapın. Yöneticiler Kişiler ekranından çıkarılamaz.
 - **Günlük sınır:** `gunluk_sinir` sütunu kişi başı günlük belge okuma sayısıdır, varsayılan değeri 50'dir.
   - Bir "belge okuma", bir yükleme ya da bir "yeniden oku" işlemidir. Birlikte yüklenen birkaç dosya tek işlem sayılır.
 - **Kullanım ve maliyet:** **Table Editor → kullanim** tablosunda kimin ne zaman ne kadar token harcadığı görünür.
