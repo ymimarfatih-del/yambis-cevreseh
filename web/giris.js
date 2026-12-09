@@ -335,7 +335,15 @@
     const gorseller = [];
     const yakalanabilir = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
     const { p, kapat } = pencere('ybs-hata', 'Hata bildir', 'Gördüğünüz sorunu yazın ve isterseniz ekran görüntüsü ekleyin. Bildirim yöneticiye gider.',
-      '<form id="ybs-h-form" class="mt-5 space-y-3">'
+      '<div class="mt-4 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-ink-700"><p class="font-bold text-ink-900">Nasıl kullanılır?</p>'
+      + '<ol class="mt-1 list-decimal space-y-0.5 pl-4">'
+      + '<li>Hatayı gördüğünüz ekrandayken bu pencereyi açın.</li>'
+      + '<li><b>Ne oldu?</b> kutusuna sorunu yazın: hangi başvuru dosyası ve blok, ne beklediniz, ne gördünüz. Belgeden yanlış okunan bir değer varsa belgede yazan doğru değeri de ekleyin.</li>'
+      + '<li>Ekran görüntüsü ekleyin (en çok 3): <b>Ekranın görüntüsünü al</b> düğmesine basıp tarayıcının sorduğu pencerede bu sekmeyi seçin ve <b>Paylaş</b> deyin. Ya da <b>Resim dosyası seç</b> ile kayıtlı bir resmi seçin. Kopyaladığınız bir görüntüyü Ctrl+V ile de yapıştırabilirsiniz.</li>'
+      + '<li>Eklenen görüntüyü kaldırmak için köşesindeki ✕ işaretine basın.</li>'
+      + '<li><b>Gönder</b> deyin. Bildirim yöneticiye gider; sağ altta "iletildi" yazısı çıkar.</li>'
+      + '</ol></div>'
+      + '<form id="ybs-h-form" class="mt-4 space-y-3">'
       + '<label class="block text-xs font-semibold text-ink-700">Ne oldu?<textarea id="ybs-h-metin" required maxlength="5000" rows="6" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" placeholder="Örnek: Ruhsat belgesini yükledim, yapı yüksekliği yanlış okundu. Belgede 24,50 m yazıyor, ekranda 21,50 m çıktı."></textarea></label>'
       + '<div><p class="text-xs font-semibold text-ink-700">Ekran görüntüsü (en çok 3)</p>'
       + '<div class="mt-1 flex flex-wrap gap-2">'
