@@ -1573,7 +1573,34 @@ const ELIGIBLE_EXEMPT_CLASSES = new Set([
 ]);
 // 16/9 listesi: 16.09.2025 (RG 33019) öncesi ve sonrası (madde numaraları tebliğ ekindeki sıra numaralarıdır; sınıf düzeyinde kontrol edilir)
 const MUAFIYET_LISTESI_ESKI = { siniflar: new Set(['I-B', 'II-C', 'III-A', 'III-B', 'IV-A']), metin: 'II-C(2), III-A(11), III-B(1) ve IV-A(10) grubu ile tek katlı I-B(4) ve III-A(6) grubu' };
-const MUAFIYET_LISTESI_YENI = { siniflar: new Set(['II-A', 'II-C', 'III-A', 'III-B', 'IV-A']), metin: 'II-C(5), III-B(16) ve B(17), II-A(5), IV-A(17) ile tek katlı II-A(2) ve III-A(12) grubu' };
+const MUAFIYET_LISTESI_YENI = { siniflar: new Set(['I-B', 'II-A', 'II-B', 'II-C', 'III-A', 'III-B', 'IV-A']), metin: 'I-B(3), II-A(5), II-B(2) ve B(4), II-C(5), III-B(16) ve B(17), IV-A(17) grubu ile tek katlı II-A(2) ve III-A(12) grubu' };
+// 16/9: yeterlik aranmaksızın üstlenilen işte sınır, iş tarihinde yürürlükte olan tablodaki "üstlenilebilecek iş tutarı"dır (Yıllara Göre Yeterlik Tabloları, "yapım işi miktarları"; A grubu sınırsız; 0 = o tarihte grup yok)
+const YAPIM_ISI_MIKTARLARI = [
+    { tarih: "2019-03-16", tutar: { B: 85039552, B1: 0, C: 60742537, C1: 0, D: 40495025, D1: 0, E: 20247512, E1: 0, F: 9111381, F1: 0, G: 6377966, G1: 0, H: 2125989 } },
+    { tarih: "2020-03-10", tutar: { B: 91298462, B1: 0, C: 65213187, C1: 0, D: 43475458, D1: 0, E: 21737729, E1: 0, F: 9781978, F1: 0, G: 6847385, G1: 0, H: 2282462 } },
+    { tarih: "2020-10-03", tutar: { B: 100170000, B1: 85860000, C: 71550000, C1: 59625000, D: 47700000, D1: 35775000, E: 23850000, E1: 19080000, F: 14310000, F1: 10643063, G: 7512750, G1: 5366250, H: 2981250 } },
+    { tarih: "2021-03-24", tutar: { B: 124236000, B1: 106488000, C: 88740000, C1: 73950000, D: 59160000, D1: 44370000, E: 29580000, E1: 23664000, F: 17748000, F1: 13200075, G: 9317700, G1: 6655500, H: 3697500 } },
+    { tarih: "2022-02-18", tutar: { B: 206010000, B1: 176580000, C: 147150000, C1: 122625000, D: 98100000, D1: 73575000, E: 49050000, E1: 39240000, F: 29430000, F1: 21888563, G: 15450750, G1: 11036250, H: 6131250 } },
+    { tarih: "2022-06-21", tutar: { B: 294462000, B1: 252396000, C: 210330000, C1: 175275000, D: 140220000, D1: 105165000, E: 70110000, E1: 56088000, F: 42066000, F1: 31286588, G: 22084650, G1: 15774750, H: 8763750 } },
+    { tarih: "2022-09-13", tutar: { B: 319410000, B1: 273780000, C: 228150000, C1: 190125000, D: 152100000, D1: 114075000, E: 76050000, E1: 60840000, F: 45630000, F1: 33937313, G: 23955750, G1: 17111250, H: 9506250 } },
+    { tarih: "2023-02-11", tutar: { B: 437220000, B1: 374760000, C: 312300000, C1: 260250000, D: 208200000, D1: 156150000, E: 104100000, E1: 83280000, F: 62460000, F1: 46454625, G: 32791500, G1: 23422500, H: 13012500 } },
+    { tarih: "2023-08-12", tutar: { B: 645120000, B1: 552960000, C: 460800000, C1: 384000000, D: 307200000, D1: 230400000, E: 153600000, E1: 122880000, F: 92160000, F1: 68544000, G: 48384000, G1: 34560000, H: 19200000 } },
+    { tarih: "2023-11-14", tutar: { B: 645120000, B1: 552960000, C: 460800000, C1: 384000000, D: 307200000, D1: 230400000, E: 176640000, E1: 122880000, F: 92160000, F1: 68544000, G: 48384000, G1: 34560000, H: 19200000 } },
+    { tarih: "2024-02-20", tutar: { B: 983430000, B1: 842940000, C: 702450000, C1: 585375000, D: 468300000, D1: 351225000, E: 269272500, E1: 187320000, F: 140490000, F1: 104489438, G: 73757250, G1: 52683750, H: 29268750 } },
+    { tarih: "2025-01-31", tutar: { B: 1428525000, B1: 1224450000, C: 1020375000, C1: 850312500, D: 680250000, D1: 510187500, E: 391143750, E1: 272100000, F: 204075000, F1: 151780781, G: 107139375, G1: 76528125, H: 42515625 } },
+    { tarih: "2025-06-01", tutar: { B: 1428525000, B1: 1224450000, C: 1020375000, C1: 850312500, D: 680250000, D1: 510187500, E: 391143750, E1: 272100000, F: 204075000, F1: 151780781, G: 107139375, G1: 76528125, H: 36441964 } },
+    { tarih: "2026-02-03", tutar: { B: 1733550000, B1: 1485900000, C: 1238250000, C1: 1031875000, D: 825500000, D1: 619125000, E: 474662500, E1: 330200000, F: 247650000, F1: 184189688, G: 130016250, G1: 92868750, H: 44223214 } },
+];
+function yapimIsiMiktari(grup, iso) {
+    const g = !grup || grup === 'YOK' ? 'H' : grup;
+    if (g === 'A') return { tutar: null, tarih: null };
+    let satir = YAPIM_ISI_MIKTARLARI[0];
+    for (const r of YAPIM_ISI_MIKTARLARI) if (iso && r.tarih <= iso) satir = r;
+    const sira = ['B', 'B1', 'C', 'C1', 'D', 'D1', 'E', 'E1', 'F', 'F1', 'G', 'G1', 'H'];
+    // o tarihte henüz olmayan ara grup (örn. 2019'da B1) bir alt grubun tutarıyla değerlendirilir
+    for (let i = Math.max(0, sira.indexOf(g)); i < sira.length; i++) if (satir.tutar[sira[i]] > 0) return { tutar: satir.tutar[sira[i]], tarih: satir.tarih, grup: sira[i] };
+    return { tutar: null, tarih: satir.tarih };
+}
 const muafiyetListesi = (iso) => (iso && iso < '2025-09-16' ? MUAFIYET_LISTESI_ESKI : MUAFIYET_LISTESI_YENI);
 function normalizeBuildingClass(raw) {
     if (!raw)
@@ -2221,7 +2248,9 @@ function evaluateSingleBlock(block, options) {
                 exemptGroupMultiplier = 0.2;
                 notes.push('02.12.2019 tarihinden önce gerçekleştirilen muafiyet grubu yapım işi %20 oranında değerlendirildi.');
             }
-            priorAuthCapTl = getMaxJobAmountForAuthGroup(block.priorAuthGroupAtLicense ?? 'H');
+            const ym = yapimIsiMiktari(block.priorAuthGroupAtLicense ?? 'H', resolvedLicenseDate);
+            priorAuthCapTl = ym.tutar;
+            if (ym.tarih) notes.push(`16/9 sınırı: ${resolvedLicenseDate} tarihinde yürürlükteki tablo (${ym.tarih}) · ${(block.priorAuthGroupAtLicense && block.priorAuthGroupAtLicense !== 'YOK') ? block.priorAuthGroupAtLicense + ' grubu' : 'yetki belgesi yok → H grubu'} üstlenilebilecek iş tutarı ${ym.tutar == null ? 'sınırsız' : formatCurrencyTR(ym.tutar)}.`);
         }
     }
     // 16/10: yeşil sertifikalı binaların iş deneyim belgeleri %5 fazlasıyla hesaba katılır
@@ -3598,6 +3627,19 @@ const ybToplamNotu = s => {
   const sinirli = s.rawLast5YrSumBaseTl > s.threeTimesLargestJobCapTl;
   return `Son 5 yıl toplamı → son 5 yılda biten işlerin toplamı ${ybTL(s.rawLast5YrSumBaseTl)}${sinirli ? `, en büyük işin 3 katıyla (${ybTL(s.maxSingle15YrBaseTl)} × 3 = ${ybTL(s.threeTimesLargestJobCapTl)}) sınırlandı` : ` (en büyük işin 3 katı ${ybTL(s.threeTimesLargestJobCapTl)} sınırını aşmadı)`}. En büyük iş × 2 (${ybTL(m1)}) daha düşük kaldı.`;
 };
+// üstünde bekleyince (ya da klavyeyle odaklanınca) açılan açıklama balonu
+const YbIpucu = ({ metin, children }) => (
+  <span className="group relative inline-flex">
+    {children}
+    <span role="tooltip" className="pointer-events-none invisible absolute bottom-full left-0 z-50 mb-1 w-[22rem] max-w-[80vw] whitespace-pre-line rounded-lg bg-ink-900 px-3 py-2 text-[11px] font-normal leading-relaxed text-white opacity-0 shadow-lg transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">{metin}</span>
+  </span>
+);
+const YB_IPUCU_169 = `Yönetmelik 16/9: Gerçek ve tüzel kişilerin yapım işlerinde benzer iş grupları listesinin "(B) Üst yapı (Bina) işleri" başlığı altındaki I., II. ve III. Grup kapsamında yaptığı işlerle ilgili deneyimini gösteren iş bitirme, iş durum, iş denetleme ve iş yönetme belgeleri iş deneyimi olarak kabul edilir. Yapı yaklaşık birim maliyetleri listesinde I-B(3), II-A(5), II-B(2) ve B(4), II-C(5), III-B(16) ve B(17), IV-A(17) grubu ile tek katlı II-A(2) ve III-A(12) grubu yapılar 16 ncı maddenin dokuzuncu fıkrasına göre değerlendirilir (RG 16.09.2025-33019). Mezuniyet belgeleri bakımından inşaat mühendisliği ve mimarlık bölümleri benzer iş grubuna denk sayılır.
+
+Programda: işin tarihinde yürürlükte olan yeterlik tablosundaki "üstlenilebilecek iş tutarı" sınır alınır (Yıllara Göre Yeterlik Tabloları). Grup, "Ruhsat tarihindeki yetki grubu" alanından; yetki belgesi yoksa H grubu esas alınır. 02.12.2019 öncesi işler %20 oranında değerlendirilir.`;
+const YB_IPUCU_1610 = `Yönetmelik 16/10: Yeşil sertifikalı binalara ait iş deneyim belgeleri %5 fazlasıyla değerlendirilir.
+
+Programda: işaretlenirse bu bloğun kabul edilen iş deneyimi 1,05 ile çarpılır.`;
 const ybYontemOrani = r => (r && r.method1 && r.method2 && r.method1.calculatedAmountTl > 0 && r.method2.calculatedAmountTl > 0 ? r.method2.calculatedAmountTl / r.method1.calculatedAmountTl : null);
 const ybTarih = t => (t ? String(t).split('-').reverse().join('.') : '');
 // Kullanıcı kararı (08.12.2026): "o tarihteki sınıf" = ruhsatta/iskanda yazan sınıf. Bugünkü sınıf ruhsattaki bilgilerden bulunur:
@@ -4333,8 +4375,8 @@ ${metin}`;
                         <YbAlan etiket="Deneyim türü"><select value={b.experienceRole} onChange={e => blokYaz(b.id, { experienceRole: e.target.value })} className={ybGirdi}>{Object.entries(YB.EXPERIENCE_ROLE_LABELS).map(([v, a]) => <option key={v} value={v}>{a}</option>)}</select></YbAlan>
                         <YbAlan etiket="Sahiplik durumu"><select value={b.ownershipStatus} onChange={e => blokYaz(b.id, { ownershipStatus: e.target.value })} className={ybGirdi}>{Object.entries(YB.OWNERSHIP_STATUS_LABELS).map(([v, a]) => <option key={v} value={v}>{a}</option>)}</select></YbAlan>
                         <YbAlan etiket="Ruhsat tarihindeki yetki grubu"><select value={b.priorAuthGroupAtLicense || 'YOK'} onChange={e => blokYaz(b.id, { priorAuthGroupAtLicense: e.target.value })} className={ybGirdi}>{YB_GRUPLAR.map(g => <option key={g} value={g}>{g === 'YOK' ? 'Yok' : g + ' Grubu'}</option>)}</select></YbAlan>
-                        <label className="flex items-end gap-2 pb-2 text-xs font-semibold text-ink-700"><input type="checkbox" checked={!!b.isExemptSubGroupJob} onChange={e => blokYaz(b.id, { isExemptSubGroupJob: e.target.checked })} />Yeterlik aranmaksızın üstlenilen iş (16/9)</label>
-                        <label className="flex items-end gap-2 pb-2 text-xs font-semibold text-ink-700"><input type="checkbox" checked={!!b.yesilSertifika} onChange={e => blokYaz(b.id, { yesilSertifika: e.target.checked })} />Yeşil sertifikalı bina (+%5 · 16/10)</label>
+                        <YbIpucu metin={YB_IPUCU_169}><label className="flex items-end gap-2 pb-2 text-xs font-semibold text-ink-700"><input type="checkbox" checked={!!b.isExemptSubGroupJob} onChange={e => blokYaz(b.id, { isExemptSubGroupJob: e.target.checked })} />Yeterlik aranmaksızın üstlenilen iş (16/9) <span aria-hidden="true" className="grid size-4 place-items-center rounded-full bg-ink-300 text-[10px] text-white">?</span></label></YbIpucu>
+                        <YbIpucu metin={YB_IPUCU_1610}><label className="flex items-end gap-2 pb-2 text-xs font-semibold text-ink-700"><input type="checkbox" checked={!!b.yesilSertifika} onChange={e => blokYaz(b.id, { yesilSertifika: e.target.checked })} />Yeşil sertifikalı bina (+%5 · 16/10) <span aria-hidden="true" className="grid size-4 place-items-center rounded-full bg-ink-300 text-[10px] text-white">?</span></label></YbIpucu>
                       </div>
                     )}
                   </div>
