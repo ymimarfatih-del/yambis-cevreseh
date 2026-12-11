@@ -4629,7 +4629,14 @@ ${metin}`;
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[900px] text-left text-xs">
                     <thead><tr className="border-b border-line text-ink-500">{['Parsel / Blok', 'Yapı sahibi / Yapı müteahhidi', 'Sınıf', 'Alan m²', 'Birim Fiyat', 'Yİ-ÜFE', 'Kabul yöntemi', 'Kabul edilen', 'Durum'].map(h => <th key={h} className="px-1.5 py-2 font-semibold">{h}</th>)}</tr></thead>
-                    <tbody>{ybSonucSirala(sonuc.allBlocks).map(r => (
+                    {(() => {
+                      // Kullanıcı isteği (11.12.2026): birden fazla parsel varsa bloklar parsel parsel ayrılır, her parselin ara toplamı ve en altta genel toplam
+                      const pm = new Map();
+                      ybSonucSirala(sonuc.allBlocks).forEach(r => { const k = YB.buildParcelKey(r.block); if (!pm.has(k)) pm.set(k, []); pm.get(k).push(r); });
+                      const pl = [...pm.values()].sort((x, y) => { const e = q => `${q.block.il || ''}|${q.block.ilce || ''}|${q.block.ada || ''}/${q.block.parsel || ''}`; return e(x[0]).localeCompare(e(y[0]), 'tr', { numeric: true }); });
+                      const cok = pl.length > 1, top = (bl, f) => bl.reduce((t, r) => t + (Number(f(r)) || 0), 0);
+                      return pl.map((bl, pi) => { const f0 = bl[0].block, yer = [f0.il, f0.ilce, f0.mahalle].filter(Boolean).join(' / '), sayilan = bl.filter(r => r.regulatory.isEligible && r.regulatory.isWithin15Years && r.baseAcceptedTl > 0).length; return (
+                    <tbody key={pi}>{cok && <tr className="border-b border-line bg-brand-soft"><td colSpan={9} className="px-1.5 py-2 text-sm font-bold text-brand-dark">Parsel {pi + 1}: {f0.ada || '—'} Ada / {f0.parsel || '—'} Parsel{yer && <span className="ml-2 text-xs font-normal text-ink-500">{yer}</span>}<span className="ml-2 text-xs font-normal text-ink-500">· {bl.length} blok</span></td></tr>}{bl.map(r => (
                       <tr key={r.block.id} className="border-b border-line/60 align-top">
                         <td className="px-1.5 py-1.5"><b>{r.block.blockName}</b><span className="block text-ink-500">{r.block.ada}/{r.block.parsel}</span></td>
                         <td className={`max-w-[14rem] px-1.5 py-1.5 ${ybSahipFarkli(r.block) ? 'bg-uyari-50' : ''}`}><span className="block"><span className="text-ink-500">Sahibi:</span> <b>{ybKimlik(r.block.yapiSahibi, r.block.yapiSahibiTc)}</b></span><span className="block"><span className="text-ink-500">Müteahhit:</span> <b>{ybKimlik(r.block.yapiMuteahhidi, r.block.yapiMuteahhidiTc)}</b></span>{ybSahipFarkli(r.block) && <span className="mt-0.5 block font-bold text-uyari-700">⚠ Farklı</span>}</td>
@@ -4640,10 +4647,18 @@ ${metin}`;
                         <td className="px-1.5 py-1.5">{r.acceptedMethod === 'method1' ? 'Birim Fiyat' : 'Yİ-ÜFE'}</td>
                         <td className="num px-1.5 py-1.5 font-semibold">{ybTL(r.acceptedAmountTl)}</td>
                         <td className="max-w-[18rem] px-1.5 py-1.5 text-ink-700">{r.utilityNote}{r.regulatory.disqualificationReason ? <span className="block text-red-700">{r.regulatory.disqualificationReason}</span> : null}{r.method2.warning ? <span className="block text-uyari-700">{r.method2.warning}</span> : null}{(() => { const c = r.method2.capAnalysis; return r.block.documentType !== 'is_bitirme' && c && c.clampStatus && c.clampStatus !== 'within_bounds' && c.appliedCoefficient != null && r.method2.escalationRatio != null ? <span className="block font-semibold text-uyari-700">{c.clampStatus === 'clamped_max_130' ? `⚠ Yİ-ÜFE ${YB.formatNumberTR(r.method2.escalationRatio, 4)} → 1,30 üst sınırı ${YB.formatNumberTR(c.appliedCoefficient, 4)} uygulandı` : `⚠ Yİ-ÜFE ${YB.formatNumberTR(r.method2.escalationRatio, 4)}, 0,90 alt sınırının (${YB.formatNumberTR(c.appliedCoefficient, 4)}) altında · alt sınır Birim Fiyat yöntemiyle karşılanıyor`}</span> : null; })()}</td>
-                      </tr>))}</tbody>
-                    {(() => { const bl = sonuc.allBlocks, top = f => bl.reduce((t, r) => t + (Number(f(r)) || 0), 0); return (
+                      </tr>))}{cok && <tr className="border-b-2 border-line bg-paper font-semibold">
+                        <td className="px-1.5 py-2" colSpan={3}>{f0.ada || '—'}/{f0.parsel || '—'} parsel toplamı ({bl.length} blok)</td>
+                        <td className="num px-1.5 py-2">{fmt(top(bl, r => r.block.areaM2))}</td>
+                        <td className="num px-1.5 py-2">{ybTL(top(bl, r => r.method1.calculatedAmountTl))}</td>
+                        <td className="num px-1.5 py-2">{ybTL(top(bl, r => r.method2.calculatedAmountTl))}</td>
+                        <td className="px-1.5 py-2"></td>
+                        <td className="num px-1.5 py-2">{ybTL(top(bl, r => r.acceptedAmountTl))}</td>
+                        <td className="px-1.5 py-2 font-normal text-ink-700">{sayilan > 1 ? `Bu parseldeki ${sayilan} blok tek iş sayılır.` : sayilan === 1 ? 'Bu parselden 1 blok hesaba girer.' : 'Bu parselden hesaba giren blok yok.'}</td>
+                      </tr>}</tbody>); }); })()}
+                    {(() => { const bl = sonuc.allBlocks, top = f => bl.reduce((t, r) => t + (Number(f(r)) || 0), 0), pSay = new Set(bl.map(r => YB.buildParcelKey(r.block))).size; return (
                       <tfoot><tr className="border-t-2 border-ink bg-paper font-bold">
-                        <td className="px-1.5 py-2" colSpan={3}>Toplam ({bl.length} blok)</td>
+                        <td className="px-1.5 py-2" colSpan={3}>{pSay > 1 ? `Genel toplam (${pSay} parsel, ${bl.length} blok)` : `Toplam (${bl.length} blok)`}</td>
                         <td className="num px-1.5 py-2">{fmt(top(r => r.block.areaM2))}</td>
                         <td className="num px-1.5 py-2">{ybTL(top(r => r.method1.calculatedAmountTl))}</td>
                         <td className="num px-1.5 py-2">{ybTL(top(r => r.method2.calculatedAmountTl))}</td>
