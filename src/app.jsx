@@ -1057,6 +1057,17 @@ const YAPI_SINIR_DEGERI_2026 = 1_238_250_000;
 const G1_ASGARI_IS_DENEYIMI_2026 = 61_912_500;
 const DIPLOMA_YILLIK_DENEYIM_2026 = 6_879_167;
 const DIPLOMA_YILLIK_DENEYIM_2024 = 5_668_750;
+// Yönetmelik değişikliği (RG 19.12.2026/33465, yürürlük 1.1.2027): kural BAŞVURU TARİHİNE göre seçilir (kullanıcı kararı 22.12.2026).
+// 31.12.2026'ya kadarki başvurular eski, 1.1.2027 ve sonrası yeni kuralla hesaplanır. 2027 birim maliyet tebliği çıkınca yapı sınır bedeli güncellenmelidir.
+const YENI_KURAL_TARIHI = '2027-01-01';
+const yeniKuralMi = (basvuruTarihi) => (normalizeIsoDate(basvuruTarihi) || '') >= YENI_KURAL_TARIHI;
+const DIPLOMA_YILLIK_DENEYIM_YENI = Math.round(YAPI_SINIR_DEGERI_2026 * 0.01 * 100) / 100; // 13/2-g: yapı sınır bedelinin %1'i
+const ASGARI_CIRO_ORANI_YENI = { A: 0.12, B: 0.12, B1: 0.12, C: 0.10, C1: 0.10, D: 0.10, D1: 0.06, E: 0.06, E1: 0.06 }; // 12/4
+// 4/1-k: yapı sınır bedeli = III. ve IV. sınıf birim maliyetlerinin ortalaması × 45.000
+const donemYapiSinirBedeli = (donem) => {
+    const f = Object.keys(donem.prices).filter((k) => /^(III|IV)-/.test(k)).map((k) => donem.prices[k]).filter((v) => v > 0);
+    return f.length ? (f.reduce((t, v) => t + v, 0) / f.length) * 45000 : null;
+};
 const GECICI_MUTEAHHITLIK_HARCI_2026 = 6_100;
 const KOOPERATIF_HARCI_2026 = 13_500;
 const BUILDING_UNIT_PRICES_2026 = [
@@ -1630,6 +1641,11 @@ function getUnitPriceForClass(code, unitPrices = BUILDING_UNIT_PRICES_2026) {
     const found = unitPrices.find((item) => item.code === code);
     return found ? found.unitPrice2026 : 21_050;
 }
+// Başvuru tarihine göre yeterlik tablosu: yeni kuralda yalnız asgari ciro oranları değişir, iş deneyimi katsayıları aynıdır
+function getYeterlikTablosu(basvuruTarihi) {
+    if (!yeniKuralMi(basvuruTarihi)) return QUALIFICATION_TABLE_2026;
+    return QUALIFICATION_TABLE_2026.map((t) => ({ ...t, businessVolumeTl: ASGARI_CIRO_ORANI_YENI[t.group] ? Math.round(t.requiredExperienceTl * ASGARI_CIRO_ORANI_YENI[t.group]) : null }));
+}
 function getMaxJobAmountForAuthGroup(groupCode) {
     if (!groupCode)
         return null;
@@ -1890,7 +1906,10 @@ function calculateUnitPriceCapAnalysis(params) {
         };
     }
     const licenseDateUnitPrice = historicalLookup.unitPrice;
-    const unitPriceChangeRatio = unitPrice2026 / licenseDateUnitPrice;
+    // 16/1: eski kuralda işin kendi sınıfının birim fiyat artışı, yeni kuralda (1.1.2027) yapı sınır bedelindeki artış esas alınır
+    const eskiDonem = params.yeniKural ? (params.historicalUnitPrices ?? HISTORICAL_BUILDING_UNIT_PRICES).find((p) => p.id === historicalLookup.periodId) : null;
+    const eskiSinirBedeli = eskiDonem ? donemYapiSinirBedeli(eskiDonem) : null;
+    const unitPriceChangeRatio = params.yeniKural && eskiSinirBedeli ? YAPI_SINIR_DEGERI_2026 / eskiSinirBedeli : unitPrice2026 / licenseDateUnitPrice;
     const minAllowedCoefficient = unitPriceChangeRatio * minCapMultiplier;
     const maxAllowedCoefficient = unitPriceChangeRatio * maxCapMultiplier;
     if (params.rawYiUfeRatio === null || !Number.isFinite(params.rawYiUfeRatio)) {
@@ -1942,6 +1961,9 @@ function calculateUnitPriceCapAnalysis(params) {
         clampedRelativeFactor,
         appliedCoefficient,
         clampStatus,
+        yeniKural: Boolean(params.yeniKural),
+        eskiSinirBedeli,
+        guncelSinirBedeli: params.yeniKural ? YAPI_SINIR_DEGERI_2026 : null,
     };
 }
 /**
@@ -2021,7 +2043,42 @@ function calculateBlockMethod2(params) {
         rawYiUfeRatio: rawEscalationRatio,
         unitPrices: params.unitPrices,
         historicalUnitPrices: params.historicalUnitPrices,
+        yeniKural: params.yeniKural,
     });
+    // 16/6: bedel içeren sözleşmeyle yapılan işte iş deneyim belgesinde yazan tutar esas alınır; 16/1 katsayı sınırı ve 0,85 uygulanmaz
+    const belgeTutari = params.documentType === 'is_bitirme' ? Math.max(0, Number(params.belgeTutari) || 0) : 0;
+    if (belgeTutari > 0) {
+        const tutar = rawEscalationRatio === null ? 0 : Math.round(belgeTutari * rawEscalationRatio * shareRatio * 100) / 100;
+        return {
+            areaM2: safeArea,
+            buildingClass: params.buildingClass,
+            unitPrice2026,
+            licenseDate: params.licenseDate,
+            licensePeriodLabel: historicalLookup ? historicalLookup.periodLabel : null,
+            licenseResolvedClass: historicalLookup ? historicalLookup.resolvedClass : params.buildingClass,
+            licenseDateUnitPrice: historicalLookup ? historicalLookup.unitPrice : null,
+            licensePdfUrl: null,
+            licenseDateCostTl: belgeTutari,
+            licenseMonth,
+            licenseBaseYiUfeMonth,
+            licenseMonthYiUfe,
+            currentMonth,
+            currentYiUfe,
+            escalationRatio: rawEscalationRatio,
+            appliedEscalationRatio: rawEscalationRatio,
+            isFifthParagraphCapApplied: false,
+            capAnalysis,
+            shareRatio,
+            sectorCoefficient: 1,
+            rawCalculatedAmountTl: tutar,
+            preMultiplierAmountTl: tutar,
+            multiplier,
+            calculatedAmountTl: tutar,
+            belgeTutariEsas: true,
+            belgeTutari,
+            ...(rawEscalationRatio === null ? { warning: `${licenseBaseYiUfeMonth.label} için tabloda Yİ-ÜFE endeks verisi bulunamadı.` } : {}),
+        };
+    }
     if (!historicalLookup || historicalLookup.unitPrice <= 0) {
         return {
             areaM2: safeArea,
@@ -2131,6 +2188,7 @@ function evaluateSingleBlock(block, options) {
         normalizeIsoDate(block.licenseDate) ||
         safeApplicationDate;
     const resolvedLicenseDate = normalizeIsoDate(block.licenseDate) || resolvedCompletionDate;
+    const yeniKural = yeniKuralMi(safeApplicationDate);
     const cutoff15Years = subtractYearsFromIsoDate(safeApplicationDate, 15);
     const cutoff5Years = subtractYearsFromIsoDate(safeApplicationDate, 5);
     const isWithin15Years = resolvedCompletionDate >= cutoff15Years;
@@ -2159,19 +2217,24 @@ function evaluateSingleBlock(block, options) {
         // aynı endeks tarihlerine göre yapı yaklaşık maliyeti değişiklik oranının 0,90 katından az, 1,30 katından fazla olamaz → kendiliğinden uygulanır
         // Kullanıcı kararı (08.12.2026, yönetmelik denetimi): 1,30 üst sınırı 2. yönteme uygulanır; 0,90 alt sınırının altında kalan Yİ-ÜFE
         // oranına dokunulmaz (2. yöntem ham gösterilir) — alt sınır sonucu zaten 1. yöntemle (güncel birim fiyat × 0,90) karşılanır
-        applyFifthParagraphCap: block.documentType === 'is_bitirme' ? false : 'ust',
+        // Yeni kural (1.1.2027): sınırlar yapı sınır bedelindeki artışa göre ve iki yönlü uygulanır; Birim Fiyat yöntemi alt sınıra denk gelmediği için kalkar
+        applyFifthParagraphCap: block.documentType === 'is_bitirme' ? false : yeniKural ? true : 'ust',
+        yeniKural,
+        belgeTutari: block.belgeTutari,
         yiUfeTable: options?.yiUfeTable,
         unitPrices: options?.unitPrices,
         historicalUnitPrices: options?.historicalUnitPrices,
     });
-    const acceptedMethod = method1.calculatedAmountTl >= method2.calculatedAmountTl ? 'method1' : 'method2';
+    // tek yöntem: yeni kuralda ya da belgede yazan tutar esas alındığında Birim Fiyat yöntemi karşılaştırmaya girmez
+    const tekYontem = yeniKural || Boolean(method2.belgeTutariEsas);
+    const acceptedMethod = !tekYontem && method1.calculatedAmountTl >= method2.calculatedAmountTl ? 'method1' : 'method2';
     const rawBaseSelectedTl = acceptedMethod === 'method1'
         ? method1.preMultiplierAmountTl
         : method2.preMultiplierAmountTl;
     const lowerTwoTimesTl = Math.min(method1.calculatedAmountTl, method2.calculatedAmountTl);
     const higherTwoTimesTl = Math.max(method1.calculatedAmountTl, method2.calculatedAmountTl);
-    const differenceTl = Math.round((higherTwoTimesTl - lowerTwoTimesTl) * 100) / 100;
-    const advantagePercent = lowerTwoTimesTl > 0
+    const differenceTl = tekYontem ? 0 : Math.round((higherTwoTimesTl - lowerTwoTimesTl) * 100) / 100;
+    const advantagePercent = !tekYontem && lowerTwoTimesTl > 0
         ? Math.round(((higherTwoTimesTl - lowerTwoTimesTl) / lowerTwoTimesTl) * 10000) / 100
         : 0;
     const experienceRole = resolveDefaultExperienceRole(block);
@@ -2180,6 +2243,12 @@ function evaluateSingleBlock(block, options) {
     let disqualificationReason = null;
     let roleMultiplier = 1;
     let exemptGroupMultiplier = 1;
+    if (tekYontem && !(method2.calculatedAmountTl > 0) && method2.warning)
+        disqualificationReason = method2.warning;
+    if (method2.belgeTutariEsas)
+        notes.push('Bedel içeren sözleşme: iş deneyim belgesinde yazan tutar esas alındı (16/6).');
+    else if (yeniKural && block.documentType === 'is_bitirme')
+        notes.push('Bedel içeren sözleşmeyse "Belgede yazan tutar" alanını doldurun (16/6); şimdilik alan üzerinden hesaplandı.');
     // 1. 15 Yıl Zaman Aşımı Kontrolü (Uyarı üretilir; hesaplamadan düşülmez)
     if (!isWithin15Years) {
         disqualificationReason = `Bitim/kabul tarihi (${resolvedCompletionDate}) başvuru tarihinden (${safeApplicationDate}) geriye doğru 15 yıldan eski görünüyor. Mevzuat uyarısı korunarak listedeki diğer kayıtlarla birlikte hesaba ve yeterlilik tablosuna dahil edildi.`;
@@ -2281,6 +2350,8 @@ function evaluateSingleBlock(block, options) {
         method2,
         capAnalysis: method2.capAnalysis,
         acceptedMethod,
+        tekYontem,
+        yeniKural,
         rawBaseSelectedTl,
         baseAcceptedTl,
         acceptedAmountTl,
@@ -2475,7 +2546,7 @@ function evaluateDiplomaExperience(params) {
     const applicantEntityType = params.applicantEntityType ?? 'sahis';
     const company51FiveYears = Boolean(params.company51FiveYears ?? true);
     const rateBasis = params.diplomaRateBasis ?? '2026';
-    const annualRateTl = rateBasis === '2024' ? DIPLOMA_YILLIK_DENEYIM_2024 : DIPLOMA_YILLIK_DENEYIM_2026;
+    const annualRateTl = yeniKuralMi(params.applicationDate) ? DIPLOMA_YILLIK_DENEYIM_YENI : rateBasis === '2024' ? DIPLOMA_YILLIK_DENEYIM_2024 : DIPLOMA_YILLIK_DENEYIM_2026;
     if (profession === 'yok' || rawYears === 0) {
         return {
             profession,
@@ -2697,6 +2768,7 @@ function evaluatePortfolioAndDetermineClass(blocks, options) {
         company51FiveYears: options?.company51FiveYears,
         diplomaYears: options?.diplomaYears,
         diplomaRateBasis: options?.diplomaRateBasis,
+        applicationDate: safeApplicationDate,
         hasValidConstructionExperienceDoc: includedBlocks.length > 0,
     });
     const diplomaContributionTl = diploma.calculatedAmountTl;
@@ -3404,6 +3476,9 @@ function formatMethod1CalculationLabels(method1) {
  * 2. Yöntem sonuç tutarının hangi sayısal işlemlerle bulunduğunu açıklar.
  */
 function formatMethod2CalculationFormula(method2) {
+    if (method2.belgeTutariEsas && method2.appliedEscalationRatio !== null)
+        return [`${formatNumberTR(method2.belgeTutari, 2)} TL`, `(${formatNumberTR(method2.currentYiUfe, 2)} ÷ ${formatNumberTR(method2.licenseMonthYiUfe, 2)})`,
+            ...(Math.abs(method2.shareRatio - 1) > 1e-9 ? [`%${formatNumberTR(method2.shareRatio * 100, 2)}`] : [])].join(' × ');
     if (method2.licenseDateUnitPrice === null ||
         method2.appliedEscalationRatio === null ||
         method2.licenseMonthYiUfe === null) {
@@ -3433,6 +3508,8 @@ function formatMethod2CalculationFormula(method2) {
  * 2. Yöntem sayısal formülündeki her bir terimin adını aynı sırayla açıklar.
  */
 function formatMethod2CalculationLabels(method2) {
+    if (method2.belgeTutariEsas && method2.appliedEscalationRatio !== null)
+        return `(Belgede Yazan Tutar × (Güncel Yİ-ÜFE ÷ 1 Ay Önceki Yİ-ÜFE)${Math.abs(method2.shareRatio - 1) > 1e-9 ? ' × Hisse Oranı' : ''})`;
     if (method2.licenseDateUnitPrice === null ||
         method2.appliedEscalationRatio === null ||
         method2.licenseMonthYiUfe === null) {
@@ -3454,7 +3531,7 @@ function formatMethod2CalculationLabels(method2) {
     return `(${labels.join(' × ')})`;
 }
 
-return { OFFICIAL_SOURCES, ORTAK_GIRISIM_NACE_CODES, ORTAK_GIRISIM_REQUIRED_DOCS, EXPERIENCE_ROLE_LABELS, OWNERSHIP_STATUS_LABELS, HISTORICAL_BUILDING_UNIT_PRICES, YAPI_SINIR_DEGERI_2026, G1_ASGARI_IS_DENEYIMI_2026, DIPLOMA_YILLIK_DENEYIM_2026, DIPLOMA_YILLIK_DENEYIM_2024, GECICI_MUTEAHHITLIK_HARCI_2026, KOOPERATIF_HARCI_2026, BUILDING_UNIT_PRICES_2026, YI_UFE_TABLE, TURKISH_MONTHS, QUALIFICATION_TABLE_2026, SAMPLE_EXTRACTED_BLOCKS, ROMAN_TO_CLASS_MAP, ELIGIBLE_EXEMPT_CLASSES, normalizeBuildingClass, getUnitPriceForClass, getMaxJobAmountForAuthGroup, formatYearMonthKey, getPreviousYearMonth, parseLicenseYearMonth, normalizeIsoDate, subtractYearsFromIsoDate, isoDateToYearFraction, HISTORICAL_CLASS_FALLBACK, ESKI_SISTEM_SINIF_DONUSUMU, getHistoricalUnitPriceForLicenseDate, getYiUfeIndex, getLatestAvailableYiUfe, getAvailableYiUfeOptions, calculateBlockMethod1, calculateUnitPriceCapAnalysis, calculateBlockMethod2, resolveDefaultExperienceRole, evaluateSingleBlock, buildParcelKey, SEQUENTIAL_BLOCK_LETTERS, extractLeadingBlockLetter, getParcelAutoDefaults, selectBestTopluYapiFiveYearCluster, evaluateDiplomaExperience, evaluatePortfolioAndDetermineClass, formatCurrencyTR, formatNumberTR, JOINT_VENTURE_GROUPS_ASC, getQualificationTierByGroup, getEffectiveMinimumExperienceForGroup, determineEarnedTierForPilotAndMinors, computeRecommendedShares, buildJointVentureUpgradeMatrix, evaluateJointVenture, compareBfAndYiUfeRatios, formatMethod1CalculationFormula, formatMethod1CalculationLabels, formatMethod2CalculationFormula, formatMethod2CalculationLabels };
+return { YENI_KURAL_TARIHI, yeniKuralMi, getYeterlikTablosu, DIPLOMA_YILLIK_DENEYIM_YENI, OFFICIAL_SOURCES, ORTAK_GIRISIM_NACE_CODES, ORTAK_GIRISIM_REQUIRED_DOCS, EXPERIENCE_ROLE_LABELS, OWNERSHIP_STATUS_LABELS, HISTORICAL_BUILDING_UNIT_PRICES, YAPI_SINIR_DEGERI_2026, G1_ASGARI_IS_DENEYIMI_2026, DIPLOMA_YILLIK_DENEYIM_2026, DIPLOMA_YILLIK_DENEYIM_2024, GECICI_MUTEAHHITLIK_HARCI_2026, KOOPERATIF_HARCI_2026, BUILDING_UNIT_PRICES_2026, YI_UFE_TABLE, TURKISH_MONTHS, QUALIFICATION_TABLE_2026, SAMPLE_EXTRACTED_BLOCKS, ROMAN_TO_CLASS_MAP, ELIGIBLE_EXEMPT_CLASSES, normalizeBuildingClass, getUnitPriceForClass, getMaxJobAmountForAuthGroup, formatYearMonthKey, getPreviousYearMonth, parseLicenseYearMonth, normalizeIsoDate, subtractYearsFromIsoDate, isoDateToYearFraction, HISTORICAL_CLASS_FALLBACK, ESKI_SISTEM_SINIF_DONUSUMU, getHistoricalUnitPriceForLicenseDate, getYiUfeIndex, getLatestAvailableYiUfe, getAvailableYiUfeOptions, calculateBlockMethod1, calculateUnitPriceCapAnalysis, calculateBlockMethod2, resolveDefaultExperienceRole, evaluateSingleBlock, buildParcelKey, SEQUENTIAL_BLOCK_LETTERS, extractLeadingBlockLetter, getParcelAutoDefaults, selectBestTopluYapiFiveYearCluster, evaluateDiplomaExperience, evaluatePortfolioAndDetermineClass, formatCurrencyTR, formatNumberTR, JOINT_VENTURE_GROUPS_ASC, getQualificationTierByGroup, getEffectiveMinimumExperienceForGroup, determineEarnedTierForPilotAndMinors, computeRecommendedShares, buildJointVentureUpgradeMatrix, evaluateJointVenture, compareBfAndYiUfeRatios, formatMethod1CalculationFormula, formatMethod1CalculationLabels, formatMethod2CalculationFormula, formatMethod2CalculationLabels };
 })();
 
 
@@ -3474,6 +3551,17 @@ const ybVarsayilan = () => ({
   b: { applicationDate: new Date().toISOString().slice(0, 10), applicantEntityType: 'sahis', currentAuthGroup: 'YOK', profession: 'yok', diplomaYears: 0, company51FiveYears: true, diplomaRateBasis: '2026', currentPeriodKey: '' },
 });
 
+// hangi yönetmelik kuralının uygulandığını başvuru tarihine göre söyler
+function YbKuralNotu({ t }) {
+  const yeni = YB.yeniKuralMi(t);
+  return (
+    <p className={`mb-3 rounded-lg border px-3 py-2 text-xs leading-relaxed ${yeni ? 'border-brand bg-brand-soft text-brand-dark' : 'border-line bg-paper text-ink-700'}`}>
+      {yeni
+        ? <><b>Yeni yönetmelik uygulanıyor</b> (RG 19.12.2026/33465, başvuru 1.1.2027 ve sonrası). Tutarlar 2026 yapı sınır bedeliyle hesaplanır; 2027 bedeli yayımlanınca değişir.</>
+        : <><b>31.12.2026'ya kadar geçerli kurallar uygulanıyor.</b> Yeni yönetmeliğe göre sonucu görmek için başvuru tarihini 1.1.2027 veya sonrası yapın.</>}
+    </p>
+  );
+}
 function YbAlan({ etiket, children, cls = '' }) {
   return <label className={`block min-w-0 text-xs font-semibold text-ink-700 ${cls}`}>{etiket}{children}</label>;
 }
@@ -3670,7 +3758,7 @@ const ybRedNedeni = r => {
   if (!g.isEligible) n.push(g.disqualificationReason || `Belge geçerli sayılmadı (deneyim türü: ${YB.EXPERIENCE_ROLE_LABELS[b.experienceRole] || b.experienceRole || '—'}; sahiplik: ${YB.OWNERSHIP_STATUS_LABELS[b.ownershipStatus] || b.ownershipStatus || '—'})`);
   if (g.isEligible && !g.isWithin15Years) n.push(`Belge son 15 yıl içinde değil (iş bitim tarihi ${ybTarih(b.completionDate) || '—'}); Yönetmelik 16/2 gereği 15 yılı geçen belgeler sayılmaz`);
   if (g.isEligible && g.isWithin15Years && !(r.baseAcceptedTl > 0)) {
-    const eks = [!(Number(b.areaM2) > 0) && 'inşaat alanı', !b.licenseDate && !b.contractDate && 'ruhsat / sözleşme tarihi', !(Number(b.sharePercent) > 0) && 'hisse oranı'].filter(Boolean);
+    const eks = [!(Number(b.areaM2) > 0) && !(b.documentType === 'is_bitirme' && Number(b.belgeTutari) > 0) && 'inşaat alanı', !b.licenseDate && !b.contractDate && 'ruhsat / sözleşme tarihi', !(Number(b.sharePercent) > 0) && 'hisse oranı'].filter(Boolean);
     n.push(r.utilityNote || (eks.length ? `Hesaplanan iş deneyimi 0 TL; eksik bilgi: ${eks.join(', ')}` : 'Hesaplanan iş deneyimi 0 TL'));
   }
   return n.join(' · ') || r.utilityNote || 'Neden belirlenemedi';
@@ -3959,7 +4047,7 @@ ${pp.metin ? pp.metin.slice(0, 20000) : ''}`, gorseller.length ? { images: gorse
   const yeniId = () => 'blk-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   const yeniBlok = (o = {}) => ({
     id: yeniId(), il: aktif.veri.il || '', ilce: aktif.veri.ilce || '', mahalle: aktif.veri.mahalle || '', ada: aktif.veri.ada || '', parsel: aktif.veri.parsel || '',
-    blockName: 'Blok', documentType: 'iskan', workType: 'ozel', contractType: 'standart', buildingClass: 'IV-A', areaM2: 0, licenseDate: '', contractDate: '', completionDate: '',
+    blockName: 'Blok', documentType: 'iskan', workType: 'ozel', contractType: 'standart', buildingClass: 'IV-A', areaM2: 0, licenseDate: '', contractDate: '', completionDate: '', belgeTutari: 0,
     experienceRole: 'iskan_80_dogrulamali', ownershipStatus: 'belge_sahibi', sharePercent: 100, ...o,
   });
   // önceden belgeden okunmuş bloklarda: belgede yazan sınıf ruhsattaki sınıf yapılır, bugünkü sınıf ondan bulunur (bir kez)
@@ -4005,7 +4093,7 @@ Bir belgenin hem metni hem görseli verildiyse metin taramadan otomatik çıkar�
 Yapı inşaat alanını "toplam inşaat alanı", "yapı inşaat alanı", "toplam alan", "brüt alan", "yapı alanı", "kat alanları toplamı" gibi ifadelerin yanında ara; metrekare (m²) cinsinden, yalnızca sayı olarak ver (örn. 1250.75). Birden çok katın alanı ayrı verilmişse ve toplam yazmıyorsa topla.
 Müteahhit sözleşme tarihini (contractDate) yapı ruhsatındaki 41 numaralı satırdan al: YAPI MÜTEAHHİDİ bölümündeki "Sözleşme Tarihi". Bu tarihi yapı ruhsat tarihiyle (licenseDate) karıştırma. Ruhsat yoksa iskan belgesinde yazan müteahhit sözleşme tarihini kullan.
 İskan belgesinde (yapı kullanma izin belgesi) numaralı kutulardan oku: yapiSahibi = 31 numaralı kutudaki YAPI SAHİBİ adı / unvanı (yapiSahibiTc = aynı kutudaki T.C. kimlik no ya da vergi no), yapiMuteahhidi = 36 numaralı kutudaki YAPI MÜTEAHHİDİ adı / unvanı (yapiMuteahhidiTc = aynı kutudaki T.C. kimlik no ya da vergi no), ada = 4 numaralı kutu, parsel = 5 numaralı kutu, licenseDate = 13 numaralı kutudaki İLK yapı ruhsat tarihi (birden çok ruhsat tarihi varsa en eskisi), completionDate = 10 numaralı kutudaki BELGE ONAY TARİHİ. İskan belgesindeki ŞANTİYE ŞEFİ bölümünden: santiyeSefi = şantiye şefinin adı soyadı, santiyeSefiTc = T.C. kimlik no (yalnız rakam), santiyeSefiUnvan = unvanı/mesleği (örn. İnşaat Mühendisi, Mimar), santiyeSefiSicil = oda sicil no.
-Her kayıt: {"il":metin,"ilce":metin,"mahalle":metin,"ada":metin,"parsel":metin,"blockName":metin,"buildingClass":"belgede (ruhsat / iskan) yazılı yapı sınıfı, olduğu gibi (örn. IV-A, III-B); bugünkü tebliğe çevirme. Yapı sınıfı iskan belgesinde (ve ruhsat formunda) 75 numaralı kutuda (Yapının sınıfı, örn. III) ve 76 numaralı kutuda (Yapının grubu, örn. A) yazar: bu iki kutuyu görselden harf harf oku ve birleştir (örn. III ve A → III-A); grup harfini komşu satır ya da sütundan alma, A ile B'yi karıştırma","yapiYuksekligi":sayı (belgedeki yapı yüksekliği, m) veya null,"katSayisi":sayı veya null,"konutMu":true / false / null (yapının kullanım amacı konut / apartman ise true),"areaM2":sayı (yapı inşaat alanı, m²),"licenseDate":"ilk yapı ruhsat tarihi (iskanda 13 numaralı kutu)","contractDate":"yapı ruhsatının 41 numaralı satırındaki müteahhit sözleşme tarihi (ruhsat yoksa iskan belgesindeki müteahhit sözleşme tarihi)","completionDate":"iş bitim tarihi = iskan belgesinin 10 numaralı kutusundaki belge onay tarihi","yapiSahibi":"yapı sahibi adı/unvanı (iskanda 31 numaralı kutu)","yapiMuteahhidi":"yapı müteahhidi adı/unvanı (iskanda 36 numaralı kutu)","yapiSahibiTc":"yapı sahibinin T.C. kimlik / vergi no (yalnız rakam)","yapiMuteahhidiTc":"yapı müteahhidinin T.C. kimlik / vergi no (yalnız rakam)","santiyeSefi":"iskandaki şantiye şefi adı soyadı","santiyeSefiTc":"şantiye şefi T.C. (yalnız rakam)","santiyeSefiUnvan":"şantiye şefi unvanı","santiyeSefiSicil":"şantiye şefi oda sicil no","documentType":"iskan veya is_bitirme","sourceFile":"kaydın okunduğu BELGE dosya adı"}
+Her kayıt: {"il":metin,"ilce":metin,"mahalle":metin,"ada":metin,"parsel":metin,"blockName":metin,"buildingClass":"belgede (ruhsat / iskan) yazılı yapı sınıfı, olduğu gibi (örn. IV-A, III-B); bugünkü tebliğe çevirme. Yapı sınıfı iskan belgesinde (ve ruhsat formunda) 75 numaralı kutuda (Yapının sınıfı, örn. III) ve 76 numaralı kutuda (Yapının grubu, örn. A) yazar: bu iki kutuyu görselden harf harf oku ve birleştir (örn. III ve A → III-A); grup harfini komşu satır ya da sütundan alma, A ile B'yi karıştırma","yapiYuksekligi":sayı (belgedeki yapı yüksekliği, m) veya null,"katSayisi":sayı veya null,"konutMu":true / false / null (yapının kullanım amacı konut / apartman ise true),"areaM2":sayı (yapı inşaat alanı, m²),"licenseDate":"ilk yapı ruhsat tarihi (iskanda 13 numaralı kutu)","contractDate":"yapı ruhsatının 41 numaralı satırındaki müteahhit sözleşme tarihi (ruhsat yoksa iskan belgesindeki müteahhit sözleşme tarihi)","completionDate":"iş bitim tarihi = iskan belgesinin 10 numaralı kutusundaki belge onay tarihi","yapiSahibi":"yapı sahibi adı/unvanı (iskanda 31 numaralı kutu)","yapiMuteahhidi":"yapı müteahhidi adı/unvanı (iskanda 36 numaralı kutu)","yapiSahibiTc":"yapı sahibinin T.C. kimlik / vergi no (yalnız rakam)","yapiMuteahhidiTc":"yapı müteahhidinin T.C. kimlik / vergi no (yalnız rakam)","santiyeSefi":"iskandaki şantiye şefi adı soyadı","santiyeSefiTc":"şantiye şefi T.C. (yalnız rakam)","santiyeSefiUnvan":"şantiye şefi unvanı","santiyeSefiSicil":"şantiye şefi oda sicil no","documentType":"iskan veya is_bitirme","belgeTutari":sayı veya null (yalnız iş bitirme / iş deneyim belgesinde yazan belge tutarı, TL; iskanda null),"sourceFile":"kaydın okunduğu BELGE dosya adı"}
 ${metin}`;
       ilerlet(35, 82, 25 + 8 * files.length, 'Belgeler okunuyor');
       const ham = await jsonIste(sample, komut, gorseller.length ? { images: gorseller, cache: false } : { cache: false });
@@ -4085,7 +4173,7 @@ Yalnızca JSON dizisi döndür: [{"sira":sayı,"contractDate":"YYYY-MM-DD" veya 
           yapiSahibi: h.yapiSahibi ? String(h.yapiSahibi).trim() : '', yapiMuteahhidi: h.yapiMuteahhidi ? String(h.yapiMuteahhidi).trim() : '',
           yapiSahibiTc: ybNo(h.yapiSahibiTc), yapiMuteahhidiTc: ybNo(h.yapiMuteahhidiTc),
           santiyeSefi: h.santiyeSefi ? String(h.santiyeSefi).trim() : '', santiyeSefiTc: ybNo(h.santiyeSefiTc), santiyeSefiUnvan: h.santiyeSefiUnvan ? String(h.santiyeSefiUnvan).trim() : '', santiyeSefiSicil: h.santiyeSefiSicil ? String(h.santiyeSefiSicil).trim() : '', santiyeOkundu: true,
-          documentType: h.documentType === 'is_bitirme' ? 'is_bitirme' : 'iskan', workType: h.workType === 'resmi' ? 'resmi' : 'ozel',
+          documentType: h.documentType === 'is_bitirme' ? 'is_bitirme' : 'iskan', belgeTutari: h.documentType === 'is_bitirme' ? (sayiTR(h.belgeTutari) || 0) : 0, workType: h.workType === 'resmi' ? 'resmi' : 'ozel',
           experienceRole: h.documentType === 'is_bitirme' ? 'yuklenici_ekap' : 'iskan_80_dogrulamali', sharePercent: Number(h.sharePercent) > 0 ? Number(h.sharePercent) : 100,
           eksik,
           evrakIds: (() => { const sf = String(h.sourceFile || ''); const m = sf ? kayitIds.filter(k => k.ad === sf || sf.includes(k.ad) || k.ad.includes(sf)) : []; return (m.length ? m : kayitIds).map(k => k.id); })(),
@@ -4283,6 +4371,7 @@ ${metin}`;
 
 
           <Kart no="1" baslik="Başvuru bilgileri">
+            <YbKuralNotu t={K.b.applicationDate} />
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <YbAlan etiket="Başvuru tarihi"><input type="date" value={K.b.applicationDate} onChange={e => bYaz({ applicationDate: e.target.value, ...(K.b.mezuniyetTarihi ? { diplomaYears: ybTamYil(K.b.mezuniyetTarihi, e.target.value) } : {}) })} className={ybGirdi} /></YbAlan>
               <YbAlan etiket="Başvuran"><select value={K.b.applicantEntityType} onChange={e => bYaz({ applicantEntityType: e.target.value })} className={ybGirdi}><option value="sahis">Gerçek kişi</option><option value="sirket">Tüzel kişi (şirket)</option></select></YbAlan>
@@ -4290,7 +4379,7 @@ ${metin}`;
               <YbAlan etiket="Yİ-ÜFE dönemi"><select value={donem} onChange={e => bYaz({ currentPeriodKey: e.target.value })} className={ybGirdi}>{donemler.slice(0, 36).map(o => <option key={o.period.key} value={o.period.key}>{o.period.label} · {o.value}</option>)}</select></YbAlan>
               <YbAlan etiket="Diploma / meslek"><select value={K.b.profession} onChange={e => bYaz({ profession: e.target.value })} className={ybGirdi}>{secenek(YB_MESLEK)}</select></YbAlan>
               <YbAlan etiket="Diploma yılı"><input type="number" min="0" max="50" value={K.b.diplomaYears || ''} onChange={e => bYaz({ diplomaYears: Math.max(0, Math.min(50, Math.floor(Number(e.target.value) || 0))) })} className={ybGirdi} /></YbAlan>
-              <YbAlan etiket="Diploma oran esası"><select value={K.b.diplomaRateBasis} onChange={e => bYaz({ diplomaRateBasis: e.target.value })} className={ybGirdi}><option value="2026">2026</option><option value="2024">2024</option></select></YbAlan>
+              <YbAlan etiket="Diploma oran esası"><select value={YB.yeniKuralMi(K.b.applicationDate) ? '2026' : K.b.diplomaRateBasis} onChange={e => bYaz({ diplomaRateBasis: e.target.value })} className={ybGirdi}><option value="2026">{YB.yeniKuralMi(K.b.applicationDate) ? 'Yapı sınır bedeli × %1' : '2026'}</option>{!YB.yeniKuralMi(K.b.applicationDate) && <option value="2024">2024</option>}</select></YbAlan>
               <label className="flex items-end gap-2 pb-2 text-xs font-semibold text-ink-700"><input type="checkbox" checked={K.b.company51FiveYears} onChange={e => bYaz({ company51FiveYears: e.target.checked })} />Şirkette %51+ ortaklık 5 yılı geçti</label>
             </div>
           </Kart>
@@ -4366,6 +4455,7 @@ ${metin}`;
                         })()}
                         <YbAlan etiket="İnşaat alanı (m²)"><input type="number" min="0" step="any" value={b.areaM2 || ''} onChange={e => blokYaz(b.id, { areaM2: Math.max(0, Number(e.target.value) || 0) })} className={ybGirdi + kz('areaM2')} /></YbAlan>
                         <YbAlan etiket="Belge türü"><select value={b.documentType} onChange={e => blokYaz(b.id, { documentType: e.target.value, experienceRole: e.target.value === 'is_bitirme' ? 'yuklenici_ekap' : 'iskan_80_dogrulamali' })} className={ybGirdi}>{secenek(YB_BELGE)}</select></YbAlan>
+                        {b.documentType === 'is_bitirme' && <YbAlan etiket="Belgede yazan tutar (TL · bedelli sözleşme, 16/6)"><input type="number" min="0" step="any" value={b.belgeTutari || ''} onChange={e => blokYaz(b.id, { belgeTutari: Math.max(0, Number(e.target.value) || 0) })} className={ybGirdi} placeholder="Boşsa alan üzerinden hesaplanır" /></YbAlan>}
                         <YbAlan etiket="İş türü"><select value={b.workType} onChange={e => blokYaz(b.id, { workType: e.target.value })} className={ybGirdi}>{secenek(YB_IS)}</select></YbAlan>
                         <YbAlan etiket="Sözleşme yapısı"><select value={b.contractType || 'standart'} onChange={e => blokYaz(b.id, { contractType: e.target.value })} className={ybGirdi}>{secenek(YB_SOZLESME)}</select></YbAlan>
                         <YbAlan etiket="Hisse oranı (%)"><input type="number" min="0" max="100" step="any" value={b.sharePercent} onChange={e => blokYaz(b.id, { sharePercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} className={ybGirdi} /></YbAlan>
@@ -4504,6 +4594,7 @@ ${metin}`;
                 const hisse = Math.abs(m1.shareRatio - 1) > 1e-9;
                 const kars = YB.compareBfAndYiUfeRatios({ unitPriceCurrent: m1.unitPrice2026, unitPriceAtLicense: m2.licenseDateUnitPrice, yiUfeRatio: m2.escalationRatio != null ? m2.escalationRatio : m2.appliedEscalationRatio });
                 const kazan1 = r.acceptedMethod === 'method1';
+                const tek = !!r.tekYontem, yeni = !!r.yeniKural, belgeTutar = !!m2.belgeTutariEsas, sinirYok = r.block.documentType === 'is_bitirme';
                 const sinirli = !!(m2.isFifthParagraphCapApplied && ca && ca.clampStatus && ca.clampStatus !== 'within_bounds' && m2.escalationRatio != null);
                 const disinda = !!(r.block.documentType !== 'is_bitirme' && !sinirli && ca && ca.clampStatus === 'clamped_min_090' && ca.appliedCoefficient != null && m2.escalationRatio != null);
                 const sinirliTutar = disinda ? m2.licenseDateCostTl * ca.appliedCoefficient * (m2.sectorCoefficient ?? 1) * m2.shareRatio : null;
@@ -4539,8 +4630,8 @@ ${metin}`;
                       {r.block._ruhsatEsas && <p className="mt-2 rounded-lg bg-uyari-50 px-3 py-2 text-xs font-semibold text-uyari-800">Yapı sahibi ile yapı müteahhidi aynı kişi: müteahhit sözleşme tarihi ({ybTarih(r.block._sozlesmeTarihi)}) yerine ilk yapı ruhsat tarihi ({ybTarih(r.block.licenseDate)}) esas alındı (16/5).</p>}
                       {r.block.yesilSertifika && <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">Yeşil sertifikalı bina: kabul edilen iş deneyimi %5 fazlasıyla hesaba katıldı (16/10).</p>}
                     </div>
-                    <div className="grid gap-4 lg:grid-cols-2">
-                      <div className={`min-w-0 rounded-2xl border p-5 ${kazan1 ? 'border-emerald-500 bg-emerald-50/40' : 'border-line bg-white'}`}>
+                    <div className={`grid gap-4 ${tek ? '' : 'lg:grid-cols-2'}`}>
+                      {!tek && <div className={`min-w-0 rounded-2xl border p-5 ${kazan1 ? 'border-emerald-500 bg-emerald-50/40' : 'border-line bg-white'}`}>
                         <div className="flex items-start justify-between gap-2"><p className="text-xs text-ink-500">Birim Fiyat yöntemi · Resmî Gazete 2026 birim fiyatı</p>{kazan1 && <span className="shrink-0 text-xs font-semibold text-emerald-700">✓ En yüksek (kabul edildi)</span>}</div>
                         <h4 className="mt-1 text-base font-bold">Metrekare ve Yapı Sınıfı Hesabı</h4>
                         <p className="num mt-2 break-words text-[11px] text-ink-500">Formül: {YB.formatMethod1CalculationFormula(m1)} {YB.formatMethod1CalculationLabels(m1)}</p>
@@ -4568,33 +4659,35 @@ ${metin}`;
                             { e: 'Birim Fiyat yöntemi güncel bedeli', h: `= ${tl(m1.calculatedAmountTl)}` },
                           ]} />;
                         })()}
-                      </div>
+                      </div>}
                       <div className={`min-w-0 rounded-2xl border p-5 ${!kazan1 ? 'border-emerald-500 bg-emerald-50/40' : 'border-line bg-white'}`}>
-                        <div className="flex items-start justify-between gap-2"><p className="text-xs text-ink-500">Yİ-ÜFE yöntemi · {r.block.contractDate ? 'Sözleşme' : 'Ruhsat'} dönemi birim fiyatı ve Yİ-ÜFE</p>{!kazan1 && <span className="shrink-0 text-xs font-semibold text-emerald-700">✓ En yüksek (kabul edildi)</span>}</div>
-                        <h4 className="mt-1 text-base font-bold">{r.block.contractDate ? 'Sözleşme' : 'Ruhsat'} Tarihli Yapı Maliyeti × Yİ-ÜFE Güncellemesi</h4>
+                        <div className="flex items-start justify-between gap-2"><p className="text-xs text-ink-500">Yİ-ÜFE yöntemi · {r.block.contractDate ? 'Sözleşme' : 'Ruhsat'} dönemi birim fiyatı ve Yİ-ÜFE</p>{!kazan1 && <span className="shrink-0 text-xs font-semibold text-emerald-700">{tek ? '✓ Esas alındı' : '✓ En yüksek (kabul edildi)'}</span>}</div>
+                        <h4 className="mt-1 text-base font-bold">{belgeTutar ? 'Belgede Yazan Tutar' : `${r.block.contractDate ? 'Sözleşme' : 'Ruhsat'} Tarihli Yapı Maliyeti`} × Yİ-ÜFE Güncellemesi</h4>
                         <p className="num mt-2 break-words text-[11px] text-ink-500">Formül: {YB.formatMethod2CalculationFormula(m2)} {(YB.formatMethod2CalculationLabels(m2) || '').replace('Ruhsat Birim Fiyatı', r.block.contractDate ? 'Sözleşme Birim Fiyatı' : 'Ruhsat Birim Fiyatı')}</p>
                         <div className="mt-3">
+                          {belgeTutar ? <Satir e="İş deneyim belgesinde yazan tutar" alt="Bedel içeren sözleşme · Yönetmelik 16/6" d={tl(m2.belgeTutari)} /> : <>
                           <Satir e="Yapı inşaat alanı (ruhsattan)" d={`${sayi(m2.areaM2)} m²`} />
                           <Satir e={`${r.block.contractDate ? 'Sözleşme' : 'Ruhsat'} tarihinden 1 ay önceki birim fiyat${m2.licensePeriodLabel ? ` (${m2.licensePeriodLabel} · ${m2.licenseResolvedClass})` : ''}`} alt={ybSinifNotu(r.block, m2).replace(/^ · /, '') || undefined} d={m2.licenseDateUnitPrice == null ? '—' : `× ${sayi(m2.licenseDateUnitPrice)} TL / m²`} />
-                          <Satir e={`Yapının ${r.block.contractDate ? 'sözleşme' : 'ruhsat'} tarihli maliyeti`} d={tl(m2.licenseDateCostTl)} />
+                          <Satir e={`Yapının ${r.block.contractDate ? 'sözleşme' : 'ruhsat'} tarihli maliyeti`} d={tl(m2.licenseDateCostTl)} /></>}
                           <Satir e={`Yİ-ÜFE endeks oranı${m2.currentMonth ? ` (${m2.currentMonth.label}${m2.licenseBaseYiUfeMonth ? ' / ' + m2.licenseBaseYiUfeMonth.label : ''})` : ''}`}
-                            alt={m2.licenseBaseYiUfeMonth ? `${r.block.contractDate ? 'Sözleşme' : 'Ruhsat'} ayından 1 ay önceki (${m2.licenseBaseYiUfeMonth.label}) endeks baz alındı${sinirli ? ` · 5. fıkra sınırı uygulandı: Yİ-ÜFE oranı ${sayi(m2.escalationRatio, 6)}, ${ca.clampStatus === 'clamped_max_130' ? 'üst sınır (birim fiyat artışı × 1,30)' : 'alt sınır (birim fiyat artışı × 0,90)'} ${sayi(m2.appliedEscalationRatio, 6)} kullanıldı` : ''}` : undefined}
-                            d={m2.licenseMonthYiUfe == null ? '—' : sinirli ? `${sayi(m2.currentYiUfe)} ÷ ${sayi(m2.licenseMonthYiUfe)} = ${sayi(m2.escalationRatio, 6)} → 5. fıkra ${sayi(m2.appliedEscalationRatio, 6)}` : `${sayi(m2.currentYiUfe)} ÷ ${sayi(m2.licenseMonthYiUfe)} = ${sayi(m2.appliedEscalationRatio, 6)}`} />
+                            alt={m2.licenseBaseYiUfeMonth ? `${r.block.contractDate ? 'Sözleşme' : 'Ruhsat'} ayından 1 ay önceki (${m2.licenseBaseYiUfeMonth.label}) endeks baz alındı${sinirli ? ` · ${yeni ? '16/1' : '5. fıkra'} sınırı uygulandı: Yİ-ÜFE oranı ${sayi(m2.escalationRatio, 6)}, ${ca.clampStatus === 'clamped_max_130' ? `üst sınır (${yeni ? 'yapı sınır bedeli' : 'birim fiyat'} artışı × 1,30)` : `alt sınır (${yeni ? 'yapı sınır bedeli' : 'birim fiyat'} artışı × 0,90)`} ${sayi(m2.appliedEscalationRatio, 6)} kullanıldı` : ''}` : undefined}
+                            d={m2.licenseMonthYiUfe == null ? '—' : sinirli ? `${sayi(m2.currentYiUfe)} ÷ ${sayi(m2.licenseMonthYiUfe)} = ${sayi(m2.escalationRatio, 6)} → ${yeni ? '16/1 sınırı' : '5. fıkra'} ${sayi(m2.appliedEscalationRatio, 6)}` : `${sayi(m2.currentYiUfe)} ÷ ${sayi(m2.licenseMonthYiUfe)} = ${sayi(m2.appliedEscalationRatio, 6)}`} />
                           <Satir e={`İş niteliği katsayısı (${skAd})`} d={`× ${sayi(m2.sectorCoefficient ?? 1)}`} />
                           {hisse && <Satir e="Hisse oranı" d={`× ${sayi(m2.shareRatio * 100)}%`} />}
                         </div>
                         {m2.warning && <p className="mt-2 text-xs text-uyari-700">{m2.warning}</p>}
-                        <p className="num mt-2 border-t border-line pt-2 text-[11px] text-ink-500">Kıyaslama: {kars.comparisonSummary}</p>
+                        {!tek && <p className="num mt-2 border-t border-line pt-2 text-[11px] text-ink-500">Kıyaslama: {kars.comparisonSummary}</p>}
                         <div className="mt-3 flex items-end justify-between gap-3"><span className="text-[11px] text-ink-500">Yİ-ÜFE yöntemi güncel bedeli</span><span className="num text-xl font-bold">{tl(m2.calculatedAmountTl)}</span></div>
-                        {m2.licenseDateUnitPrice != null && m2.appliedEscalationRatio != null && (() => {
+                        {(belgeTutar || m2.licenseDateUnitPrice != null) && m2.appliedEscalationRatio != null && (() => {
                           const tarihAdi = r.block.contractDate ? 'Sözleşme' : 'Ruhsat';
                           const b1 = m2.licenseDateCostTl, b2 = b1 * m2.appliedEscalationRatio, sk = m2.sectorCoefficient ?? 1, b3 = b2 * sk;
                           const deg = ca && ca.unitPriceChangeRatio != null ? ca.unitPriceChangeRatio : null;
                           return <YbAdimPencere key={`adim2-${r.block.id}`} blok={r.block.blockName} baslik="Yİ-ÜFE yöntemi nasıl hesaplandı" adimlar={[
-                            { e: `${tarihAdi} tarihli yapı maliyeti`, h: `${sayi(m2.areaM2)} m² × ${sayi(m2.licenseDateUnitPrice)} TL/m² = ${tl(b1)}`, not: `${tarihAdi} tarihi ${ybTarih(r.block.contractDate || r.block.licenseDate)}; 1 ay öncesinde yürürlükte olan birim fiyat: ${m2.licensePeriodLabel || ''} · ${m2.licenseResolvedClass}${ybSinifNotu(r.block, m2)}` },
+                            belgeTutar ? { e: 'İş deneyim belgesinde yazan tutar', h: tl(b1), not: 'Bedel içeren sözleşme: belgedeki tutar esas alınır (16/6)' } : { e: `${tarihAdi} tarihli yapı maliyeti`, h: `${sayi(m2.areaM2)} m² × ${sayi(m2.licenseDateUnitPrice)} TL/m² = ${tl(b1)}`, not: `${tarihAdi} tarihi ${ybTarih(r.block.contractDate || r.block.licenseDate)}; 1 ay öncesinde yürürlükte olan birim fiyat: ${m2.licensePeriodLabel || ''} · ${m2.licenseResolvedClass}${ybSinifNotu(r.block, m2)}` },
                             { e: 'Yİ-ÜFE güncelleme oranı', h: `${sayi(m2.currentYiUfe)} ÷ ${sayi(m2.licenseMonthYiUfe)} = ${sayi(m2.escalationRatio, 6)}`, not: `${m2.currentMonth ? m2.currentMonth.label : 'Güncel ay'} endeksi ÷ ${m2.licenseBaseYiUfeMonth ? m2.licenseBaseYiUfeMonth.label : ''} endeksi (${tarihAdi.toLocaleLowerCase('tr')} ayından 1 ay önce)` },
-                            deg != null && { e: 'Yapı yaklaşık maliyeti değişiklik oranı ve yönetmelik aralığı', h: `${sayi(m1.unitPrice2026)} ÷ ${sayi(m2.licenseDateUnitPrice)} = ${sayi(deg, 6)} → alt sınır × 0,90 = ${sayi(ca.minAllowedCoefficient, 6)} · üst sınır × 1,30 = ${sayi(ca.maxAllowedCoefficient, 6)}`, not: 'Yönetmelik (RG 26.12.2024/32764): güncelleme katsayısı bu aralığın dışında olamaz.' },
-                            { e: 'Kullanılan güncelleme katsayısı', h: sinirli ? `${sayi(m2.escalationRatio, 6)} aralık dışında → ${sayi(m2.appliedEscalationRatio, 6)} kullanıldı (${ca.clampStatus === 'clamped_max_130' ? 'üst sınır' : 'alt sınır'})` : disinda ? `${sayi(m2.appliedEscalationRatio, 6)} — alt sınırın altında; Yİ-ÜFE oranı aynen kullanıldı (alt sınır sonucu Birim Fiyat yöntemiyle karşılanıyor)` : `${sayi(m2.appliedEscalationRatio, 6)} (aralık içinde, Yİ-ÜFE oranı aynen kullanıldı)` },
+                            yeni && !sinirYok && deg != null && { e: 'Yapı sınır bedeli değişiklik oranı ve yönetmelik aralığı', h: `${tl(ca.guncelSinirBedeli)} ÷ ${tl(ca.eskiSinirBedeli)} = ${sayi(deg, 6)} → alt sınır × 0,90 = ${sayi(ca.minAllowedCoefficient, 6)} · üst sınır × 1,30 = ${sayi(ca.maxAllowedCoefficient, 6)}`, not: 'Yönetmelik 16/1 (RG 19.12.2026/33465): güncelleme katsayısı bu aralığın dışında olamaz. Yapı sınır bedeli = III. ve IV. sınıf birim maliyet ortalaması × 45.000.' },
+                            !yeni && !belgeTutar && deg != null && { e: 'Yapı yaklaşık maliyeti değişiklik oranı ve yönetmelik aralığı', h: `${sayi(m1.unitPrice2026)} ÷ ${sayi(m2.licenseDateUnitPrice)} = ${sayi(deg, 6)} → alt sınır × 0,90 = ${sayi(ca.minAllowedCoefficient, 6)} · üst sınır × 1,30 = ${sayi(ca.maxAllowedCoefficient, 6)}`, not: 'Yönetmelik (RG 26.12.2024/32764): güncelleme katsayısı bu aralığın dışında olamaz.' },
+                            { e: 'Kullanılan güncelleme katsayısı', h: tek && sinirYok ? `${sayi(m2.appliedEscalationRatio, 6)} (iş bitirme belgesi: 16/1 sınırı uygulanmaz)` : sinirli ? `${sayi(m2.escalationRatio, 6)} aralık dışında → ${sayi(m2.appliedEscalationRatio, 6)} kullanıldı (${ca.clampStatus === 'clamped_max_130' ? 'üst sınır' : 'alt sınır'})` : disinda ? `${sayi(m2.appliedEscalationRatio, 6)} — alt sınırın altında; Yİ-ÜFE oranı aynen kullanıldı (alt sınır sonucu Birim Fiyat yöntemiyle karşılanıyor)` : `${sayi(m2.appliedEscalationRatio, 6)} (aralık içinde, Yİ-ÜFE oranı aynen kullanıldı)` },
                             { e: 'Güncellenmiş maliyet', h: `${tl(b1)} × ${sayi(m2.appliedEscalationRatio, 6)} = ${tl(b2)}` },
                             { e: `İş niteliği katsayısı (${skAd.toLocaleLowerCase('tr')})`, h: `${tl(b2)} × ${sayi(sk)} = ${tl(b3)}` },
                             hisse && { e: 'Hisse oranı', h: `${tl(b3)} × %${sayi(m2.shareRatio * 100)} = ${tl(b3 * m2.shareRatio)}` },
@@ -4603,7 +4696,12 @@ ${metin}`;
                         })()}
                       </div>
                     </div>
-                    {sinirli && ca.unitPriceChangeRatio != null && (
+                    {sinirli && yeni && ca.unitPriceChangeRatio != null && (
+                      <Uyari tip="amber" baslik={`${ca.clampStatus === 'clamped_max_130' ? '1,30 üst' : '0,90 alt'} sınırı uygulandı: Yİ-ÜFE katsayısı ${sayi(m2.escalationRatio, 6)} yerine ${sayi(m2.appliedEscalationRatio, 6)}`}>
+                        Yapı sınır bedeli değişiklik oranı: {tl(ca.guncelSinirBedeli)} ÷ {tl(ca.eskiSinirBedeli)} = <b>{sayi(ca.unitPriceChangeRatio, 6)}</b>. Yönetmelikteki aralık {sayi(ca.minAllowedCoefficient, 6)} – {sayi(ca.maxAllowedCoefficient, 6)}. Blok bu sınırla <b>{tl(m2.calculatedAmountTl)}</b> hesaplandı. Sınırsız Yİ-ÜFE ile {tl(m2.rawCalculatedAmountTl)} olurdu.
+                        <span className="mt-1 block text-[11px]">Dayanak: Yönetmelik 16/1 (değişiklik RG 19.12.2026/33465): “…işin yapı sınır bedelindeki değişiklik oranının 0.90 katından az, 1.30 katından fazla olamaz.”</span>
+                      </Uyari>)}
+                    {sinirli && !yeni && ca.unitPriceChangeRatio != null && (
                       <Uyari tip="amber" baslik={`1,30 üst sınırı uygulandı: Yİ-ÜFE katsayısı ${sayi(m2.escalationRatio, 6)} yerine ${sayi(m2.appliedEscalationRatio, 6)}`}>
                         Yapı yaklaşık maliyeti değişiklik oranı: {sayi(m1.unitPrice2026)} ÷ {sayi(m2.licenseDateUnitPrice)} = <b>{sayi(ca.unitPriceChangeRatio, 6)}</b>. Yönetmelikteki aralık {sayi(ca.minAllowedCoefficient, 6)} – {sayi(ca.maxAllowedCoefficient, 6)}. Yİ-ÜFE katsayısı bu aralığın üstünde olduğu için Yİ-ÜFE yöntemi üst sınırla <b>{tl(m2.calculatedAmountTl)}</b> hesaplandı. Sınırsız Yİ-ÜFE ile {tl(m2.rawCalculatedAmountTl)} olurdu.
                         <span className="mt-1 block text-[11px]">Dayanak: Yönetmelik 16/1 (ek cümle RG 26.12.2024/32764): “…işin yapı yaklaşık maliyetindeki değişiklik oranının 0.90 katından az, 1.30 katından fazla olamaz.”</span>
@@ -4615,9 +4713,9 @@ ${metin}`;
                       </Uyari>)}
                     <div className="flex flex-col justify-between gap-3 rounded-xl bg-ink p-5 text-white sm:flex-row sm:items-center">
                       <div className="min-w-0">
-                        <p className="text-xs text-ink-300">{r.block.blockName} · Yüksek olan hesabın kabulü ve mevzuat kontrolü</p>
-                        <p className="mt-1 text-sm font-semibold">{kazan1 ? 'Birim Fiyat yöntemi (alan × 2026 birim fiyatı) daha yüksek olduğu için esas alındı.' : 'Yİ-ÜFE yöntemi (ruhsat tarihli yapı maliyeti × Yİ-ÜFE) daha yüksek olduğu için esas alındı.'}{!r.regulatory.isEligible ? ' (Mevzuat / süre şartı sağlanmadığı için hesaba katılmadı.)' : ''}</p>
-                        <p className="num mt-1 text-xs text-ink-300">Lehte fark: +{tl(r.differenceTl)} (%{sayi(r.advantagePercent)})</p>
+                        <p className="text-xs text-ink-300">{r.block.blockName} · {tek ? 'Kabul edilen hesap ve mevzuat kontrolü' : 'Yüksek olan hesabın kabulü ve mevzuat kontrolü'}</p>
+                        <p className="mt-1 text-sm font-semibold">{belgeTutar ? 'Belgede yazan tutar Yİ-ÜFE ile güncellenerek esas alındı (16/6).' : tek ? 'Yİ-ÜFE güncellemesi 16/1 kurallarıyla esas alındı. Birim Fiyat yöntemi 1.1.2027 ve sonrası başvurularda kullanılmaz.' : kazan1 ? 'Birim Fiyat yöntemi (alan × 2026 birim fiyatı) daha yüksek olduğu için esas alındı.' : 'Yİ-ÜFE yöntemi (ruhsat tarihli yapı maliyeti × Yİ-ÜFE) daha yüksek olduğu için esas alındı.'}{!r.regulatory.isEligible ? ' (Mevzuat / süre şartı sağlanmadığı için hesaba katılmadı.)' : ''}</p>
+                        {!tek && <p className="num mt-1 text-xs text-ink-300">Lehte fark: +{tl(r.differenceTl)} (%{sayi(r.advantagePercent)})</p>}
                         <p className="mt-1 text-xs text-ink-300">{r.utilityNote}</p>
                       </div>
                       <div className="shrink-0 sm:text-right"><p className="text-xs text-ink-300">Blok kabul edilen iş deneyim tutarı</p><p className="num text-2xl font-bold text-emerald-300">{tl(r.acceptedAmountTl)}</p></div>
@@ -4642,15 +4740,15 @@ ${metin}`;
                         <td className={`max-w-[14rem] px-1.5 py-1.5 ${ybSahipFarkli(r.block) ? 'bg-uyari-50' : ''}`}><span className="block"><span className="text-ink-500">Sahibi:</span> <b>{ybKimlik(r.block.yapiSahibi, r.block.yapiSahibiTc)}</b></span><span className="block"><span className="text-ink-500">Müteahhit:</span> <b>{ybKimlik(r.block.yapiMuteahhidi, r.block.yapiMuteahhidiTc)}</b></span>{ybSahipFarkli(r.block) && <span className="mt-0.5 block font-bold text-uyari-700">⚠ Farklı</span>}</td>
                         <td className="px-1.5 py-1.5">{r.block.buildingClass}</td>
                         <td className="num px-1.5 py-1.5">{fmt(r.block.areaM2)}</td>
-                        <td className="num px-1.5 py-1.5">{ybTL(r.method1.calculatedAmountTl)}</td>
+                        <td className="num px-1.5 py-1.5">{r.tekYontem ? '—' : ybTL(r.method1.calculatedAmountTl)}</td>
                         <td className="num px-1.5 py-1.5">{ybTL(r.method2.calculatedAmountTl)}</td>
-                        <td className="px-1.5 py-1.5">{r.acceptedMethod === 'method1' ? 'Birim Fiyat' : 'Yİ-ÜFE'}</td>
+                        <td className="px-1.5 py-1.5">{r.method2.belgeTutariEsas ? 'Belge tutarı × Yİ-ÜFE' : r.acceptedMethod === 'method1' ? 'Birim Fiyat' : 'Yİ-ÜFE'}</td>
                         <td className="num px-1.5 py-1.5 font-semibold">{ybTL(r.acceptedAmountTl)}</td>
-                        <td className="max-w-[18rem] px-1.5 py-1.5 text-ink-700">{r.utilityNote}{r.regulatory.disqualificationReason ? <span className="block text-red-700">{r.regulatory.disqualificationReason}</span> : null}{r.method2.warning ? <span className="block text-uyari-700">{r.method2.warning}</span> : null}{(() => { const c = r.method2.capAnalysis; return r.block.documentType !== 'is_bitirme' && c && c.clampStatus && c.clampStatus !== 'within_bounds' && c.appliedCoefficient != null && r.method2.escalationRatio != null ? <span className="block font-semibold text-uyari-700">{c.clampStatus === 'clamped_max_130' ? `⚠ Yİ-ÜFE ${YB.formatNumberTR(r.method2.escalationRatio, 4)} → 1,30 üst sınırı ${YB.formatNumberTR(c.appliedCoefficient, 4)} uygulandı` : `⚠ Yİ-ÜFE ${YB.formatNumberTR(r.method2.escalationRatio, 4)}, 0,90 alt sınırının (${YB.formatNumberTR(c.appliedCoefficient, 4)}) altında · alt sınır Birim Fiyat yöntemiyle karşılanıyor`}</span> : null; })()}</td>
+                        <td className="max-w-[18rem] px-1.5 py-1.5 text-ink-700">{r.utilityNote}{r.regulatory.disqualificationReason ? <span className="block text-red-700">{r.regulatory.disqualificationReason}</span> : null}{r.method2.warning ? <span className="block text-uyari-700">{r.method2.warning}</span> : null}{(() => { const c = r.method2.capAnalysis; return r.block.documentType !== 'is_bitirme' && c && c.clampStatus && c.clampStatus !== 'within_bounds' && c.appliedCoefficient != null && r.method2.escalationRatio != null ? <span className="block font-semibold text-uyari-700">{c.clampStatus === 'clamped_max_130' ? `⚠ Yİ-ÜFE ${YB.formatNumberTR(r.method2.escalationRatio, 4)} → 1,30 üst sınırı ${YB.formatNumberTR(c.appliedCoefficient, 4)} uygulandı` : r.yeniKural ? `⚠ Yİ-ÜFE ${YB.formatNumberTR(r.method2.escalationRatio, 4)} → 0,90 alt sınırı ${YB.formatNumberTR(c.appliedCoefficient, 4)} uygulandı` : `⚠ Yİ-ÜFE ${YB.formatNumberTR(r.method2.escalationRatio, 4)}, 0,90 alt sınırının (${YB.formatNumberTR(c.appliedCoefficient, 4)}) altında · alt sınır Birim Fiyat yöntemiyle karşılanıyor`}</span> : null; })()}</td>
                       </tr>))}{cok && <tr className="border-b-2 border-line bg-paper font-semibold">
                         <td className="px-1.5 py-2" colSpan={3}>{f0.ada || '—'}/{f0.parsel || '—'} parsel toplamı ({bl.length} blok)</td>
                         <td className="num px-1.5 py-2">{fmt(top(bl, r => r.block.areaM2))}</td>
-                        <td className="num px-1.5 py-2">{ybTL(top(bl, r => r.method1.calculatedAmountTl))}</td>
+                        <td className="num px-1.5 py-2">{bl.every(r => r.tekYontem) ? '—' : ybTL(top(bl, r => r.tekYontem ? 0 : r.method1.calculatedAmountTl))}</td>
                         <td className="num px-1.5 py-2">{ybTL(top(bl, r => r.method2.calculatedAmountTl))}</td>
                         <td className="px-1.5 py-2"></td>
                         <td className="num px-1.5 py-2">{ybTL(top(bl, r => r.acceptedAmountTl))}</td>
@@ -4660,7 +4758,7 @@ ${metin}`;
                       <tfoot><tr className="border-t-2 border-ink bg-paper font-bold">
                         <td className="px-1.5 py-2" colSpan={3}>{pSay > 1 ? `Genel toplam (${pSay} parsel, ${bl.length} blok)` : `Toplam (${bl.length} blok)`}</td>
                         <td className="num px-1.5 py-2">{fmt(top(r => r.block.areaM2))}</td>
-                        <td className="num px-1.5 py-2">{ybTL(top(r => r.method1.calculatedAmountTl))}</td>
+                        <td className="num px-1.5 py-2">{bl.every(r => r.tekYontem) ? '—' : ybTL(top(r => r.tekYontem ? 0 : r.method1.calculatedAmountTl))}</td>
                         <td className="num px-1.5 py-2">{ybTL(top(r => r.method2.calculatedAmountTl))}</td>
                         <td className="px-1.5 py-2"></td>
                         <td className="num px-1.5 py-2">{ybTL(top(r => r.acceptedAmountTl))}</td>
@@ -4772,7 +4870,7 @@ ${metin}`;
               <div className="max-h-[32rem] overflow-auto rounded-xl border border-line">
                 <table className="w-full min-w-[820px] text-left">
                   <thead><tr>{['Grup', 'İş hacmi', 'Banka referans', 'Gereken deneyim', 'Azami iş', 'YAMBİS', 'Grup tayin', 'Grup kayıt'].map(h => <th key={h} className={th}>{h}</th>)}</tr></thead>
-                  <tbody>{YB.QUALIFICATION_TABLE_2026.map((t, i) => (
+                  <tbody>{YB.getYeterlikTablosu(K.b.applicationDate).map((t, i) => (
                     <tr key={t.group} className={`border-b border-line/60 ${t.group === kazanilanG ? 'bg-uyari-100 outline outline-2 -outline-offset-2 outline-amber-500' : i % 2 ? 'bg-paper' : 'bg-white'}`}>
                       <td className={td}>{rozet(t.group)}</td>
                       <td className={`num ${td}`}>{t.businessVolumeTl == null ? '—' : ybMn(t.businessVolumeTl)}</td><td className={`num ${td}`}>{t.bankReferenceTl == null ? '—' : ybMn(t.bankReferenceTl)}</td>
@@ -4804,7 +4902,7 @@ ${metin}`;
       })()}
       {diplomaGoster !== null && diplomaEvrak.length > 0 && ReactDOM.createPortal(<BelgeGoruntule liste={diplomaEvrak} bas={Math.min(diplomaGoster, diplomaEvrak.length - 1)} kapat={() => setDiplomaGoster(null)} />, document.body)}
       {evrakGoster !== null && evraklar.length > 0 && <BelgeGoruntule liste={evraklar} bas={Math.min(evrakGoster, evraklar.length - 1)} kapat={() => setEvrakGoster(null)} />}
-      {tabloAcik && ReactDOM.createPortal(<YbYeterlilikSayfasi sonuc={sonuc} kapat={() => setTabloAcik(false)} />, document.body)}
+      {tabloAcik && ReactDOM.createPortal(<YbYeterlilikSayfasi sonuc={sonuc} basvuru={K.b.applicationDate} kapat={() => setTabloAcik(false)} />, document.body)}
     </div>
   );
 }
@@ -4994,7 +5092,8 @@ function YbSantiyeSefi({ K, yaz, donem, oku, okunuyor, okuHata }) {
 function YbDiploma({ K, bYaz, belgeVar, belgeTl, evrak = [], yukle, sil, okunuyor, okuHata, goster }) {
   const m = K.b.mezuniyetTarihi || '';
   const yilOto = m ? ybTamYil(m, K.b.applicationDate) : null;
-  const d = YB.evaluateDiplomaExperience({ profession: K.b.profession, applicantEntityType: K.b.applicantEntityType, company51FiveYears: K.b.company51FiveYears, diplomaYears: K.b.diplomaYears, diplomaRateBasis: K.b.diplomaRateBasis, hasValidConstructionExperienceDoc: belgeVar });
+  const yeni = YB.yeniKuralMi(K.b.applicationDate);
+  const d = YB.evaluateDiplomaExperience({ profession: K.b.profession, applicantEntityType: K.b.applicantEntityType, company51FiveYears: K.b.company51FiveYears, diplomaYears: K.b.diplomaYears, diplomaRateBasis: K.b.diplomaRateBasis, applicationDate: K.b.applicationDate, hasValidConstructionExperienceDoc: belgeVar });
   const gb = ybGrupTespit(d.calculatedAmountTl);
   const meslekAd = (YB_MESLEK.find(x => x[0] === K.b.profession) || [])[1];
   return (
@@ -5043,12 +5142,12 @@ function YbDiploma({ K, bYaz, belgeVar, belgeTl, evrak = [], yukle, sil, okunuyo
       </Kart>
       <Kart no="" baslik="Hesap nasıl yapılıyor?">
         <div className="grid gap-3 sm:grid-cols-4">
-          <Metrik etiket="Yıllık diploma bedeli (2026)" deger={ybTL(YB.DIPLOMA_YILLIK_DENEYIM_2026)} alt="III-IV. sınıf ortalama birim maliyet × 250" />
+          <Metrik etiket="Yıllık diploma bedeli (2026)" deger={ybTL(yeni ? YB.DIPLOMA_YILLIK_DENEYIM_YENI : YB.DIPLOMA_YILLIK_DENEYIM_2026)} alt={yeni ? 'yapı sınır bedelinin %1\'i' : 'III-IV. sınıf ortalama birim maliyet × 250'} />
           <Metrik etiket="Hesaba giren yıl" deger={`${d.effectiveYears} yıl`} alt={d.cappedAt15DueToNoConstructionDoc ? `${d.rawYears} yıl var, 15 yılla sınırlandı` : d.unlockedOver15ByConstructionDoc ? '15 yıl üstü, yapım belgesiyle açıldı' : 'mezuniyetten sonra'} />
           <Metrik etiket="Diploma iş deneyimi" deger={ybTL(d.calculatedAmountTl)} alt={`${d.effectiveYears} × ${ybTL(d.annualRateTl)}`} vurgu="text-emerald-700" />
           <Metrik etiket="İş deneyim belgeleriniz" deger={ybTL(belgeTl)} alt={d.calculatedAmountTl > belgeTl ? 'diploma daha yüksek, müteahhit sonucunda diploma esas' : 'belgeler daha yüksek, müteahhit sonucunda belgeler esas'} />
         </div>
-        <p className="text-xs leading-relaxed text-ink-600">Yönetmelik 4/1-k'ye göre yapı sınır bedeli diploma için III. ve IV. sınıf yapıların yaklaşık birim maliyet ortalamasının <b>250 katı</b>dır (2026: 6.879.166,67 TL). Bu tutar mezuniyetten sonra geçen her yıl için yazılır. 16/2'ye göre bu tutara Yİ-ÜFE ya da başka bir artırım uygulanmaz. Diploma tutarı iş deneyim belgeleriyle toplanmaz, ikisinden büyük olan kullanılır. 15 yıldan uzun süre ancak son 15 yıl içinde alınmış bir yapım işi deneyim belgesi varsa hesaba girer.</p>
+        <p className="text-xs leading-relaxed text-ink-600">{yeni ? <>Yönetmelik 13/2-g'ye göre (RG 19.12.2026/33465) her yıl için yapı sınır bedelinin <b>%1'i</b> hesaplanır (2026 bedeliyle 12.382.500 TL).</> : <>Yönetmelik 4/1-k'ye göre yapı sınır bedeli diploma için III. ve IV. sınıf yapıların yaklaşık birim maliyet ortalamasının <b>250 katı</b>dır (2026: 6.879.166,67 TL).</>} Bu tutar mezuniyetten sonra geçen her yıl için yazılır. 16/2'ye göre bu tutara Yİ-ÜFE ya da başka bir artırım uygulanmaz. Diploma tutarı iş deneyim belgeleriyle toplanmaz, ikisinden büyük olan kullanılır. 15 yıldan uzun süre ancak son 15 yıl içinde alınmış bir yapım işi deneyim belgesi varsa hesaba girer.</p>
       </Kart>
       <YbSartListesi baslik="Diploma ile başvuruda istenenler" maddeler={[
         ['Yalnızca mimar ve inşaat mühendisi diplomaları kullanılabilir (iki bölüm benzer iş grubunda denk sayılır)', 'Yönetmelik 13/2-a'],
@@ -5059,11 +5158,12 @@ function YbDiploma({ K, bYaz, belgeVar, belgeTl, evrak = [], yukle, sil, okunuyo
         ['Mezuniyetten sonra 15 yıldan fazla süre geçtiyse fazlası için son 15 yılda alınmış en az bir yapım işi iş deneyim belgesi', 'YİİUY, Yönetmelik 28'],
         ['Diploma tutarına Yİ-ÜFE güncellemesi ya da artırım uygulanmaz', 'Yönetmelik 16/2'],
       ]} />
-      <p className="text-xs text-ink-500">Diploma sahibi: <b>{meslekAd || '—'}</b>. Diploma oran esası: {K.b.diplomaRateBasis === '2024' ? '2024 (5.668.750 TL)' : '2026 (6.879.166,67 TL)'}.</p>
+      <p className="text-xs text-ink-500">Diploma sahibi: <b>{meslekAd || '—'}</b>. Diploma oran esası: {yeni ? 'yapı sınır bedeli × %1 (12.382.500 TL)' : K.b.diplomaRateBasis === '2024' ? '2024 (5.668.750 TL)' : '2026 (6.879.166,67 TL)'}.</p>
     </div>
   );
 }
-function YbYeterlilikSayfasi({ sonuc, kapat }) {
+function YbYeterlilikSayfasi({ sonuc, basvuru, kapat }) {
+  const yeni = YB.yeniKuralMi(basvuru);
   const tl = v => (v == null ? '—' : '₺' + Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }));
   const kaz = sonuc ? sonuc.earnedTier.group : null, son = sonuc && sonuc.nextTier ? sonuc.nextTier.group : null;
   const th = 'border border-ozalit-300/40 px-2 py-2 text-[11px] font-bold leading-tight';
@@ -5079,6 +5179,7 @@ function YbYeterlilikSayfasi({ sonuc, kapat }) {
         {kaz && <span className="rounded-lg bg-baret px-3 py-1.5 text-sm font-extrabold text-ozalit-900">Kazanılan grup: {kaz}</span>}
       </div>
       <div className="mx-auto max-w-[1600px] space-y-4 p-4 sm:p-8">
+        <YbKuralNotu t={basvuru} />
         <div className="overflow-x-auto rounded-2xl border border-line bg-white shadow-sm">
           <table className="w-full min-w-[1400px] border-collapse text-left">
             <thead className="bg-ozalit text-white">
@@ -5086,7 +5187,7 @@ function YbYeterlilikSayfasi({ sonuc, kapat }) {
                 <th rowSpan={3} className={th + ' text-center text-sm'}>Yetki Belge Grubu</th>
                 <th colSpan={2} className={th + ' text-center'}>İş Ortaklığı</th>
                 <th colSpan={5} className={th + ' text-center'}>Ekonomik ve Mali Yeterlilikler</th>
-                <th colSpan={3} className={th + ' text-center'}>Mesleki ve Teknik Yeterlilikler</th>
+                <th colSpan={yeni ? 1 : 3} className={th + ' text-center'}>Mesleki ve Teknik Yeterlilikler</th>
                 <th rowSpan={3} className={th + ' text-center'}>Üstlenebilecek Azami İş Tutarı (Yaklaşık Maliyet)</th>
                 <th colSpan={4} className={th + ' text-center'}>Tek Parselde Azami Alan (m²)</th>
                 <th colSpan={3} className={th + ' text-center'}>Döner Sermaye Ücretleri</th>
@@ -5097,8 +5198,8 @@ function YbYeterlilikSayfasi({ sonuc, kapat }) {
                 <th colSpan={3} className={th + ' text-center'}>Bilanço Rasyoları</th>
                 <th colSpan={2} className={th + ' text-center'}>Asgari İş Hacmi (Ciro)</th>
                 <th rowSpan={2} className={th + ' text-center'}>Asgari İş Deneyim Tutarı</th>
-                <th rowSpan={2} className={th + ' text-center'}>MYK İş Gücü (kişi)</th>
-                <th rowSpan={2} className={th + ' text-center'}>Teknik İş Gücü (kişi)</th>
+                {!yeni && <th rowSpan={2} className={th + ' text-center'}>MYK İş Gücü (kişi)</th>}
+                {!yeni && <th rowSpan={2} className={th + ' text-center'}>Teknik İş Gücü (kişi)</th>}
                 {['III-B', 'III-C', 'IV-A', 'IV-C'].map(k => <th key={k} rowSpan={2} className={th + ' text-center'}>{k}</th>)}
                 <th rowSpan={2} className={th + ' text-center'}>Grup Tayini</th>
                 <th rowSpan={2} className={th + ' text-center'}>Grup Kayıt</th>
@@ -5112,7 +5213,7 @@ function YbYeterlilikSayfasi({ sonuc, kapat }) {
                 <th className={th + ' text-center'}>Yapım İşleri</th>
               </tr>
             </thead>
-            <tbody>{YB.QUALIFICATION_TABLE_2026.map(t => {
+            <tbody>{YB.getYeterlikTablosu(basvuru).map(t => {
               const k = t.group === kaz, n = t.group === son, o = YB_ORTAKLIK_2026[t.group] || ['—', '—'], ig = YB_ISGUCU_2026[t.group];
               const mali = t.businessVolumeTl != null;
               return (
@@ -5126,8 +5227,8 @@ function YbYeterlilikSayfasi({ sonuc, kapat }) {
                   <td className={td}>{mali ? tl(t.businessVolumeTl) : '—'}</td>
                   <td className={td}>{mali ? tl(Math.round(t.businessVolumeTl * 0.8)) : '—'}</td>
                   <td className={td}>{t.requiredExperienceTl ? <>{tl(t.requiredExperienceTl)}<span className="block text-[10px] text-ink-500">yapı sınır bedelinin {t.boundaryRatioLabel.toLocaleLowerCase('tr')}</span></> : '—'}</td>
-                  <td className="num border border-line px-2 py-2.5 text-center">{ig ? ig[0] : '—'}</td>
-                  <td className="num border border-line px-2 py-2.5 text-center">{ig ? ig[1] : '—'}</td>
+                  {!yeni && <td className="num border border-line px-2 py-2.5 text-center">{ig ? ig[0] : '—'}</td>}
+                  {!yeni && <td className="num border border-line px-2 py-2.5 text-center">{ig ? ig[1] : '—'}</td>}
                   <td className={td + ' font-semibold'}>{t.maxJobAmountTl == null ? 'SINIRSIZ' : <>{tl(t.maxJobAmountTl)}<span className="block text-[10px] font-normal text-ink-500">{t.maxJobRatioLabel.toLocaleLowerCase('tr')}</span></>}</td>
                   {['3-B', '3-C', '4-A', '4-C'].map(c => <td key={c} className={td}>{t.maxAreaByClass[c] == null ? 'Sınırsız' : Number(t.maxAreaByClass[c]).toLocaleString('tr-TR')}</td>)}
                   <td className={td}>{tl(t.fees2026.groupAssignmentTl)}</td>
@@ -5140,12 +5241,15 @@ function YbYeterlilikSayfasi({ sonuc, kapat }) {
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-ink-500">2026 yapı sınır bedeli</p><p className="num mt-1 text-xl font-bold">{tl(YB.YAPI_SINIR_DEGERI_2026)}</p></div>
-          <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-ink-500">İnşaat mühendisi / mimar diploması yıllık tutar</p><p className="num mt-1 text-xl font-bold">{tl(YB.YAPI_SINIR_DEGERI_2026 / 180)}</p></div>
+          <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-ink-500">İnşaat mühendisi / mimar diploması yıllık tutar</p><p className="num mt-1 text-xl font-bold">{tl(yeni ? YB.DIPLOMA_YILLIK_DENEYIM_YENI : YB.YAPI_SINIR_DEGERI_2026 / 180)}</p></div>
           <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-ink-500">Sizin toplam iş deneyiminiz</p><p className="num mt-1 text-xl font-bold">{sonuc ? tl(Math.round(sonuc.grandTotalExperienceTl)) : '—'}</p></div>
         </div>
         <div className="rounded-xl border border-line bg-white p-4 text-xs leading-relaxed text-ink-700">
           <p>Yetki belgesi grupları, mesleki ve teknik yeterlikler ile ekonomik ve mali yeterlikler esas alınarak A, B, B1, C, C1, D, D1, E, E1, F, F1, G, G1 ve H olarak belirlenir. Tablodaki kriterlerin birlikte sağlanması gerekir.</p>
-          <p className="mt-1">MYK iş gücü ve teknik iş gücü yeterliliği 31.12.2026 tarihine kadar aranmaz; Ek-4 form ile beyanı zorunludur.</p>
+          {yeni
+            ? <><p className="mt-1">Asgari ciro, grubun asgari iş deneyim tutarının A, B, B1 için %12'si; C, C1, D için %10'u; D1, E, E1 için %6'sıdır (12/4). Yapım işleri cirosu sunanların son altı yıldan herhangi birinde bu tutarın %80'ini sağlaması yeterlidir.</p>
+              <p className="mt-1">Ciro yeterliği, asgari cironun en az iki katı tutarında, başvuru sahibinin kendi adına olan maddi duran varlıkla da sağlanabilir (12/5). İş gücü şartı ve Ek-4 formu 1.1.2027'de kaldırıldı.</p></>
+            : <p className="mt-1">MYK iş gücü ve teknik iş gücü yeterliliği 31.12.2026 tarihine kadar aranmaz; Ek-4 form ile beyanı zorunludur.</p>}
           <p className="mt-1">Cari oran = Dönen varlıklar / Kısa vadeli borçlar · Özkaynak oranı = Özkaynaklar / Toplam aktif · Borç oranı = Kısa vadeli banka borçları / Özkaynaklar.</p>
           <p className="mt-1">İş ortaklığında pilot ortak grubun asgari iş deneyiminin en az %60'ını, diğer ortakların her biri en az %10'unu sağlar (14/2). H grubu hesabında azami iş tutarının 3/5'i esas alınır.</p>
           <p className="mt-1">Tek parselde azami alan: üstlenilebilecek azami iş tutarı ÷ 2026 birim maliyeti (III-B 21.050, III-C 23.400, IV-A 26.450, IV-C 40.500 TL/m²). Döner sermaye ücret kodları için: basvuru.csb.gov.tr</p>
